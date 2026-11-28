@@ -521,6 +521,9 @@ fn debug_and_display_never_print_the_secret() {
     let printed = format!("{holder:?}");
     assert!(!printed.contains(FAKE_KEY));
     assert!(printed.contains("普通字段"));
+    // 字段本身还能正常读（顺便证明 Secret 的长度算得对）
+    assert_eq!(holder.note, "普通字段");
+    assert_eq!(holder.key.len(), FAKE_KEY.len());
 }
 
 #[test]
