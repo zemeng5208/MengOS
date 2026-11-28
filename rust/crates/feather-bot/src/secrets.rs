@@ -9,7 +9,6 @@
 
 use std::collections::BTreeMap;
 use std::io;
-use std::path::Path;
 
 use feather_gateway::Secret;
 use serde::{Deserialize, Serialize};
@@ -182,5 +181,68 @@ mod tests {
         std::fs::write(paths.secrets_file(), "这不是 toml [[[").expect("能写坏文件");
         assert!(!key_status(&paths).set);
         assert!(!paths.secrets_file().exists(), "坏文件应当被备份走");
+    }
+
+    /// 第一部分第 2 条第 4 点：Debug 输出、错误信息、日志行里都不准出现 Key。
+    #[test]
+    fn debug_output_and_data_files_never_contain_the_key() {
+        let paths = temp_paths("secrets-redaction");
+        paths.ensure().expect("能建目录");
+        write_key(&paths, FAKE_KEY).expect("能写");
+
+        // 1) 配置的 Debug 输出里没有 Key
+        let settings = crate::config::Settings::default();
+        settings.save(&paths.config_file()).expect("能写配置");
+        let debug = format!("{settings:?}");
+        assert!(
+            !debug.contains(FAKE_KEY),
+            "配置的 Debug 里不许出现 Key：{debug}"
+        );
+
+        // 2) Key 自己的 Debug / Display 只有 <redacted>
+        let secret = read_key(&paths).expect("能读回来");
+        assert!(!format!("{secret:?}").contains(FAKE_KEY));
+        assert!(!format!("{secret}").contains(FAKE_KEY));
+
+        // 3) 状态里只有「有没有」和长度
+        let status = key_status(&paths);
+        assert!(status.set);
+        assert!(!format!("{status:?}").contains(FAKE_KEY));
+
+        // 4) 对话记录、用量记录、配置文件里都没有 Key
+        let store = crate::storage::Store::new(paths.clone());
+        store
+            .append_message("private-test", &crate::storage::StoredMessage::user("你好"))
+            .expect("能写对话");
+        store
+            .append_usage(&crate::storage::UsageRecord {
+                at: 1_795_869_245,
+                bot_id: "bot-1".to_string(),
+                bot_name: "助手".to_string(),
+                conversation_id: "private-bot-1".to_string(),
+                provider: "custom".to_string(),
+                model: "test-model".to_string(),
+                prompt_tokens: Some(7),
+                completion_tokens: Some(3),
+                latency_ms: 10,
+                outcome: "ok".to_string(),
+            })
+            .expect("能写用量");
+        for path in [
+            paths.config_file(),
+            paths.usage_file(),
+            store.conversation_file("private-test"),
+        ] {
+            let text = std::fs::read_to_string(&path).expect("能读文件");
+            assert!(
+                !text.contains(FAKE_KEY),
+                "{} 里不许出现 Key",
+                path.display()
+            );
+        }
+
+        // 5) 只有 secrets.toml 里才有 Key
+        let secrets_text = std::fs::read_to_string(paths.secrets_file()).expect("能读");
+        assert!(secrets_text.contains(FAKE_KEY));
     }
 }

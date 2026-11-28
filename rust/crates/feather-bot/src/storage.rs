@@ -237,7 +237,7 @@ impl Store {
             Ok((mut bots, warning)) => {
                 if bots.is_empty() {
                     let bot = default_bot();
-                    if let Err(error) = self.save_bots(&[bot.clone()]) {
+                    if let Err(error) = self.save_bots(std::slice::from_ref(&bot)) {
                         return (vec![bot], Some(format!("默认 Bot 存不下去（{error}）")));
                     }
                     bots.push(bot);

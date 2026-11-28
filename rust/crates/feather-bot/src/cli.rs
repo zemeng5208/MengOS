@@ -438,7 +438,7 @@ fn print_bots(paths: &Paths) -> Result<(), ClientError> {
         return Ok(());
     }
     let offset = text::local_offset_minutes();
-    println!("{:<12} {:<6} {:<24} {}", "名字", "状态", "模型", "创建时间");
+    println!("{:<12} {:<6} {:<24} 创建时间", "名字", "状态", "模型");
     for bot in result.bots {
         println!(
             "{:<12} {:<6} {:<24} {}",

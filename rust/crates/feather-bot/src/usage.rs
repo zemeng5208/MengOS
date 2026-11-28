@@ -56,11 +56,7 @@ pub fn summarize(records: &[UsageRecord]) -> Vec<UsageRow> {
             failures: tally.failures,
             prompt_tokens: tally.prompt_tokens,
             completion_tokens: tally.completion_tokens,
-            avg_latency_ms: if tally.calls == 0 {
-                0
-            } else {
-                tally.latency_ms / tally.calls
-            },
+            avg_latency_ms: tally.latency_ms.checked_div(tally.calls).unwrap_or(0),
         })
         .collect()
 }

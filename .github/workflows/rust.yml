@@ -276,14 +276,25 @@ jobs:
           echo "== postinst 是否把用户服务设成默认启动 =="
           ls -l /etc/systemd/user/default.target.wants/ || true
           test -L /etc/systemd/user/default.target.wants/feather-botd.service
-      - name: 命令行 + 后台服务端到端冒烟
+      - name: 确认 vmhgfs-fuse 由哪个包提供（T18 要求 7）
         run: |
           set -u
-          export MENGOS_FEATHERBOT_CONFIG_DIR="$PWD/tmp-smoke/config"
-          export MENGOS_FEATHERBOT_DATA_DIR="$PWD/tmp-smoke/data"
-          export MENGOS_FEATHERBOT_SOCKET="$PWD/tmp-smoke/run/featherbot.sock"
-          rm -rf tmp-smoke
-          mkdir -p tmp-smoke/run
+          BIN_PATH=$(command -v vmhgfs-fuse)
+          echo "vmhgfs-fuse 在：$BIN_PATH"
+          dpkg -S "$BIN_PATH"
+          echo "== featherbot deb 的依赖 =="
+          dpkg-deb -f target/debian/featherbot_latest_amd64.deb Depends
+          dpkg-deb -f target/debian/featherbot_latest_amd64.deb Depends | grep -q 'open-vm-tools'
+          echo "OK：deb 依赖里写了 open-vm-tools"
+      - name: 命令行 + 后台服务端到端冒烟（默认目录，最后做假 Key 的 grep 检查）
+        run: |
+          set -u
+          # 故意不设 MENGOS_FEATHERBOT_* 环境变量：走真实的默认目录
+          #   ~/.config/mengos/featherbot/ 与 ~/.local/share/mengos/featherbot/
+          export XDG_RUNTIME_DIR=/tmp/xdg-runtime
+          rm -rf ~/.config/mengos ~/.local/share/mengos ~/.cache "$XDG_RUNTIME_DIR"
+          mkdir -p ~/.cache "$XDG_RUNTIME_DIR"
+          SOCKET="$XDG_RUNTIME_DIR/mengos/featherbot.sock"
           BIN=target/release
 
           echo "== 1) 没有 feather-botd 时应当给出任务书要求的那句提示 =="
@@ -318,7 +329,7 @@ jobs:
                       handle.write(body + b"\n")
                   out = json.dumps({
                       "model": "test-model",
-                      "choices": [{"message": {"role": "assistant", "content": "CI 假服务的回复"}}],
+                      "choices": [{"message": {"role": "assistant", "content": "这是来自测试服务的回复"}}],
                       "usage": {"prompt_tokens": 7, "completion_tokens": 3},
                   }).encode()
                   self.send_response(200)
@@ -337,18 +348,19 @@ jobs:
           sleep 1
 
           echo "== 3) 启动 feather-botd =="
-          "$BIN/feather-botd" >tmp-smoke/botd.log 2>&1 &
+          "$BIN/feather-botd" >/tmp/botd.log 2>&1 &
           BOTD=$!
           for _ in $(seq 1 50); do
-            if [ -S "$MENGOS_FEATHERBOT_SOCKET" ]; then break; fi
+            if [ -S "$SOCKET" ]; then break; fi
             sleep 0.2
           done
-          if [ ! -S "$MENGOS_FEATHERBOT_SOCKET" ]; then
+          if [ ! -S "$SOCKET" ]; then
             echo "错误：socket 没出现"
-            cat tmp-smoke/botd.log || true
+            cat /tmp/botd.log || true
             exit 1
           fi
-          echo "socket 权限：$(stat -c '%a' "$MENGOS_FEATHERBOT_SOCKET")"
+          echo "socket 路径：$SOCKET"
+          echo "socket 权限：$(stat -c '%a' "$SOCKET")"
 
           echo "== 4) 配置、Key、启用、聊天、历史、用量 =="
           "$BIN/featherbot" status
@@ -359,7 +371,16 @@ jobs:
           printf 'y\n' | "$BIN/featherbot" enable
           "$BIN/featherbot" status
           "$BIN/featherbot" bots
-          "$BIN/featherbot" chat "你好"
+          chat_out=$("$BIN/featherbot" chat "你好")
+          echo "$chat_out"
+          case "$chat_out" in
+            *"这是来自测试服务的回复"*) echo "OK：聊天回复就是假服务的固定回复" ;;
+            *) echo "错误：聊天回复不是固定回复"; exit 1 ;;
+          esac
+          case "$chat_out" in
+            *"tokens: 输入"*) echo "OK：最后打印了 tokens: 输入 X / 输出 Y" ;;
+            *) echo "错误：没有 tokens 行"; exit 1 ;;
+          esac
           "$BIN/featherbot" history
           "$BIN/featherbot" usage
 
@@ -368,25 +389,25 @@ jobs:
           grep -q '"stream":false' /tmp/fake_model_requests.jsonl
           echo "OK：请求里 stream=false"
 
-          echo "== 6) 数据文件的权限与内容 =="
-          find tmp-smoke -type f -printf '%m %p\n' | sort
-          test -s tmp-smoke/data/usage.jsonl
-          if grep -rIl 'sk-test-FAKE-0000' tmp-smoke/data tmp-smoke/run 2>/dev/null; then
-            echo "错误：数据目录或运行目录里出现了 Key"
+          echo "== 6) 数据文件的权限与内容（默认目录）=="
+          find ~/.config/mengos ~/.local/share/mengos -type f -printf '%m %p\n' | sort
+          test -s ~/.local/share/mengos/featherbot/usage.jsonl
+          if grep -rIl 'sk-test-FAKE-0000' ~/.local/share/mengos; then
+            echo "错误：数据目录里出现了 Key"
             exit 1
           fi
-          echo "OK：数据目录与运行目录里没有 Key"
-          if grep -q 'sk-test-FAKE-0000' tmp-smoke/config/config.toml; then
+          echo "OK：数据目录里没有 Key"
+          if grep -q 'sk-test-FAKE-0000' ~/.config/mengos/featherbot/config.toml; then
             echo "错误：config.toml 里出现了 Key"
             exit 1
           fi
-          if grep -q 'sk-test-FAKE-0000' tmp-smoke/config/secrets.toml; then
+          if grep -q 'sk-test-FAKE-0000' ~/.config/mengos/featherbot/secrets.toml; then
             echo "OK：Key 只在 secrets.toml 里"
           else
             echo "错误：secrets.toml 里没有 Key"
             exit 1
           fi
-          if grep -q '你好' tmp-smoke/data/usage.jsonl; then
+          if grep -q '你好' ~/.local/share/mengos/featherbot/usage.jsonl; then
             echo "错误：用量记录里出现了消息内容"
             exit 1
           fi
@@ -397,8 +418,16 @@ jobs:
           "$BIN/featherbot" usage
 
           echo "== 8) botd 日志 =="
-          cat tmp-smoke/botd.log
+          cat /tmp/botd.log
           kill "$BOTD" "$FAKE" 2>/dev/null || true
+
+          echo "== 9) 第一部分第 2 条第 5 点要求的 grep 检查（必须没有任何输出）=="
+          echo '命令：grep -r "sk-test-FAKE-0000" ~/.local/share/mengos ~/.cache'
+          if grep -r "sk-test-FAKE-0000" ~/.local/share/mengos ~/.cache 2>/dev/null; then
+            echo "错误：假 Key 出现在了数据目录或缓存里（见上面的输出）"
+            exit 1
+          fi
+          echo "OK：grep 没有任何输出（Key 只在 ~/.config/mengos/featherbot/secrets.toml 里）"
 
   # 只在 main 上推送时运行：把最新的 FeatherTerminal .deb 传到 dev-latest 预发布，
   # 这样用户可以用 mengos-update-terminal 只下载约 200KB 的 deb，不用下 1.8G 的 ISO。
