@@ -42,6 +42,26 @@ jobs:
         run: cargo fmt --all -- --check
       - name: 单元测试
         run: cargo test --workspace
+      - name: 确认依赖树里没有 OpenSSL（T17 要求：ureq 只用 rustls）
+        run: |
+          set +e
+          output=$(cargo tree -i openssl-sys 2>&1)
+          status=$?
+          echo "== cargo tree -i openssl-sys 的输出 =="
+          echo "$output"
+          echo "== 退出码：$status（非 0 表示树里没有这个包）=="
+          if [ "$status" -eq 0 ]; then
+            echo "错误：依赖树里出现了 openssl-sys"
+            exit 1
+          fi
+          if cargo tree | grep -iq openssl; then
+            echo "错误：依赖树里有名字带 openssl 的包"
+            cargo tree | grep -i openssl
+            exit 1
+          fi
+          echo "OK：依赖树里没有 openssl-sys，也没有任何 openssl 包"
+          echo "== feather-gateway 的直接依赖 =="
+          cargo tree -p feather-gateway --depth 1
       - name: 上传 FeatherTerminal 二进制
         uses: actions/upload-artifact@v4
         with:
