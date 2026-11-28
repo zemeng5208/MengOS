@@ -1402,3 +1402,356 @@ git pull
 | A5 | 看 GitHub 上的 README 和 `docs/USER_GUIDE_ZH.md` | 中文说明清楚，能看懂 | 意见 |
 
 **T16 完成后**：在汇报最后写：“第二批任务 T10–T16 已全部完成，请用户找任务书作者生成第三批任务卡（FeatherBot / 模型网关）。”
+
+---
+
+# MengOS 第三批任务卡（T17–T23）：FeatherBot 与模型接入
+
+> **给执行方**：先读完第零部分和第一部分再开工。
+> 本文件、`VISUAL_BASELINE.md`、`visual-reference.jpg` 都在 `D:\MengOS\tmp\batch3\`。
+> `AGENTS.md` 的规则、7 段汇报格式、第二批的写法约定（`docs/HANDOFF_BATCH3.md` 第 5、6 节）继续有效。
+
+---
+
+## 第零部分：对 `HANDOFF_BATCH3.md` 第 7 节 8 个问题的回答
+
+| # | 问题 | 决定 |
+|---|---|---|
+| 1 | FeatherBot 的形态 | **三部分，按原设计**：① 用户级后台服务 `feather-botd`（所有 Bot、对话、模型调用都在这里）；② **独立窗口应用** FeatherBot（Bot 管理、私聊、群聊）；③ 命令行 `featherbot`（配置、导入 Key、测试对话）。FeatherTerminal 的“终端助手”页只是 `feather-botd` 的**客户端**，每个终端**不**自己调模型。 |
+| 2 | 模型网关接谁 | **OpenAI 兼容接口** `POST <base_url>/chat/completions`。预置 4 个选项：DeepSeek `https://api.deepseek.com/v1`（模型 `deepseek-chat`）、阿里云百炼兼容模式 `https://dashscope.aliyuncs.com/compatible-mode/v1`（模型 `qwen-plus`）、本地 Ollama `http://127.0.0.1:11434/v1`（无需 Key）、自定义。**默认预设为 DeepSeek，但默认状态是“未启用”**。模型名用户可改。以后接入 LiteLLM 时，LiteLLM 本身就是一个 OpenAI 兼容地址，填进 base_url 即可，**本批不安装 LiteLLM**。 |
+| 3 | API Key 怎么来、怎么存 | **来**：两种方式都要支持——① `featherbot key set`：隐藏输入，手打；② `featherbot key import <文件>`：从文件读取（用户把 Key 存成 txt 放到 VMware 共享文件夹，见 T18 的 `mengos-mount-shared`），导入成功后提示用户删除该文件。**存**：本批存在 `~/.config/mengos/featherbot/secrets.toml`，权限必须 `0600`，配置文件里只写 `key_id`。这是**过渡方案**，第四批随 FeatherVault 迁到 KeePassXC。Key 不进 Git、不进日志、不进汇报、不进截图，界面上只显示“已设置（长度 N）/ 未设置”。 |
+| 4 | 联网默认状态 | **默认不联网**：没有启用网关之前，项目不发出任何网络请求。用户第一次启用时显示确认，写明“将把你输入的消息发送到 <主机名>”。启用后**每次请求不再二次确认**。**不自动发送终端输出、文件内容或命令历史**，只发送用户亲手输入的文字。 |
+| 5 | 输出方式 | **整段返回**，`stream: false`。流式输出以后再做。 |
+| 6 | 上下文与历史 | 存在 `~/.local/share/mengos/featherbot/`，每个对话一个 JSONL 文件，文件权限 `0600`；**保留到用户手动删除为止**；提供“清空本对话”和“清空全部历史”（CLI 和 GUI 都要有）。发给模型的上下文 = 该对话最近 20 条消息（可在配置里改）。 |
+| 7 | 密码库 | **本批不做**。原设计规定密码库以 **KeePassXC** 作为唯一存储底层，**不写任何加密代码**，所以 `argon2 + chacha20poly1305` 和 `age` 都不采用。FeatherVault 放到第四批。本批 `sidebar/vault.rs` 保持占位，文字改为“尚未实现（第四批：FeatherVault，基于 KeePassXC）”。 |
+| 8 | CI 怎么验证 | **接受**用本地假服务验证。Rust 集成测试里用 `std::net::TcpListener` 起假 HTTP 服务（不需要 python），gui-smoke 里可以用 python3 假服务。CI **永远不调真实模型、不放任何 Key**。真实模型由用户在虚拟机里验证。 |
+
+### 执行节奏（`HANDOFF` 第 10 节第 3 条）
+
+- **第一段**：连续做完 **T17 → T18**，然后**停下等用户验收**。这一段最关键：要证明在虚拟机里能用真实 Key 跟模型对话。
+- **第二段**：用户回复“T18 通过”后，连续做 **T19 → T20 → T21**，然后停下等验收。
+- **第三段**：**T22**（收尾 + ISO），停下等验收。
+- **T23**（视觉可行性评估，只写报告不改代码）在 T22 之后做。
+
+---
+
+## 第一部分：本批新增规则
+
+### 1. 允许引入的 crate（只允许这些，版本用 `cargo add` 自动选择，需要其他 crate 先停下汇报）
+
+| crate | 用途 | 限制 |
+|---|---|---|
+| `serde`（derive）、`serde_json` | JSON | — |
+| `toml` | 配置文件 | — |
+| `thiserror` | 错误类型 | — |
+| `ureq` | HTTP 客户端（同步，配合后台线程） | **只能用 rustls**，禁止启用 `native-tls`；`cargo tree -i openssl-sys` 必须为空，汇报中贴出输出 |
+| `rpassword` | `featherbot key set` 的隐藏输入 | — |
+| `uuid`（v4） | Bot、对话、消息 ID | — |
+| `async-channel` | GTK 后台线程通信（第二批已在用） | — |
+
+时间戳一律用 `std::time::SystemTime` 转成 Unix 秒，不引入 `chrono`。
+
+### 2. 密钥保护（违反任何一条，本批任务视为失败）
+
+1. 存放 Key 的结构体**手写 `Debug`**，只输出 `"<redacted>"`；不准 `#[derive(Debug)]`。
+2. 写一个脱敏函数 `redact(text: &str, secrets: &[&str]) -> String`，所有写入日志、错误信息、stderr 的内容都要先过它。
+3. HTTP 错误信息里**不准带请求头**。
+4. 单元测试必须覆盖：`format!("{:?}", config)` 中不含 Key；错误信息中不含 Key；日志行中不含 Key。
+5. CI 中用的假 Key 固定为 `sk-test-FAKE-0000`，并在 CI 最后一步执行：`grep -r "sk-test-FAKE-0000" ~/.local/share/mengos ~/.cache 2>/dev/null` 必须**找不到任何结果**（secrets.toml 除外）。
+
+### 3. 真实数据规则（延续第二批）
+
+- Token 数量只能来自模型返回的 `usage` 字段；没有返回就显示“供应商未返回”，**不准估算后冒充真实值**。
+- 未配置、未启用、服务没运行、网络错误，都要显示明确的中文提示 + 错误原文，**不准显示预先写好的“AI 回复”**。
+- 假服务的固定回复只能出现在测试和 CI 中。
+
+### 4. 视觉规则（只用于本批新写的 FeatherBot 窗口）
+
+- 参考 `VISUAL_BASELINE.md` 和 `visual-reference.jpg`：蓝紫 + 暖桃配色、圆角、留白、清晰的分区。
+- 用 `gtk::CssProvider` 写一个 CSS 文件，**颜色只在这一个文件里定义**。建议：主色 `#7B6CF6`，强调色 `#F4B89A`，浅背景 `#F7F6FB`，文字 `#26243A`。
+- **本批不改**桌面、面板、FeatherTerminal 的外观。这些在 T23 先做评估，用户批准后才能改。
+- 效果图是“概念效果图”，**功能以本任务卡为准**；效果图里有、任务卡里没写的东西不准做。
+
+---
+
+## 第二部分：任务总览
+
+| 任务 | 名称 | 新增/修改 | 用户验收方式 |
+|---|---|---|---|
+| T17 | 设计资料入库 + `feather-gateway` 模型接口库 | 新 crate、docs | 看 CI（无界面） |
+| T18 | `feather-botd` 后台服务 + `featherbot` 命令行 + 打包 | 新 crate、新 deb | 更新 deb，**用真实 Key 在命令行对话** |
+| T19 | FeatherBot 独立窗口：Bot 管理 + 私聊 | 新 crate | 更新 deb |
+| T20 | 公共群聊 + 每个 Bot 指定模型 | botd + GUI | 更新 deb |
+| T21 | 终端助手页 + 个人资料页的 AI 统计 | feather-terminal | 更新 deb |
+| T22 | 第三批收尾 | docs + ISO | 下载 ISO |
+| T23 | 视觉改造可行性评估（只写报告） | docs | 阅读报告并做决定 |
+
+---
+
+## 第三部分：任务卡
+
+### T17：设计资料入库 + `feather-gateway` 模型接口库
+
+**分支**：`task/T17-gateway`
+**用户验收方式**：只看 CI 和汇报（本任务没有界面）
+
+**要求**：
+
+1. **设计资料入库**（新文件，不修改已有设计文档）：
+   - 把 `tmp/batch3/VISUAL_BASELINE.md` 复制为 `docs/design/VISUAL_BASELINE.md`，把 `tmp/batch3/visual-reference.jpg` 复制为 `docs/design/visual-reference.jpg`；
+   - 文中图片链接 `MengOS_approved_visual_reference.png` 改为 `visual-reference.jpg`，**其他内容一个字都不改**；
+   - 把本任务卡全文追加到 `docs/TASKBOOK.md` 末尾；
+   - 在 `docs/DECISIONS.md` 中按第零部分记录 8 条决定。
+   - 以上放在一个单独的提交中：`docs: add batch-3 task cards and visual baseline`。
+2. 新建库 crate `rust/crates/feather-gateway`，**不依赖 GTK**。包含：
+   - 配置结构 `GatewayConfig { preset, base_url, model, timeout_secs, enabled, max_context_messages }` 和 4 个预设（见第零部分第 2 条）；
+   - `ChatMessage { role: Role, content: String }`，`Role` 为 `System` / `User` / `Assistant`；
+   - `ChatRequest`：序列化为 `{"model": ..., "messages": [...], "stream": false}`；
+   - `ChatResponse { content: String, prompt_tokens: Option<u32>, completion_tokens: Option<u32>, model: String, latency_ms: u64 }`，从 `choices[0].message.content` 和 `usage` 中解析；
+   - `GatewayError` 分类（每类有中文说明）：`NotConfigured`（未配置）、`Disabled`（未启用）、`MissingKey`（缺少 Key）、`Auth`（401/403）、`RateLimited`（429）、`Server`（5xx）、`Timeout`（超时）、`Network`（连不上）、`BadResponse`（返回内容无法解析）；错误信息中附上服务端返回的错误文字（**先脱敏**，最长 500 字符）；
+   - 函数 `fn chat(config: &GatewayConfig, api_key: Option<&Secret>, messages: &[ChatMessage]) -> Result<ChatResponse, GatewayError>`；Ollama 预设不需要 Key，其他预设没有 Key 时返回 `MissingKey`；
+   - `Secret` 类型：手写 `Debug`（见第一部分第 2 条）；
+   - `redact` 脱敏函数。
+3. 使用 `ureq` 时，要能读取 4xx/5xx 的响应体（ureq 3 默认会把 4xx/5xx 当错误，需关闭这个行为，具体方法以 docs.rs 上实际版本为准，并在汇报中写出你查阅的链接）。
+4. **测试 ≥ 15 个**，必须覆盖：
+   ① 请求体 JSON 格式；② 正常响应解析（有 usage）；③ 没有 usage 时 token 为 `None`；④ `choices` 为空 → `BadResponse`；⑤ 401 → `Auth`；⑥ 429 → `RateLimited`；⑦ 500 → `Server`；⑧ 超时（假服务故意 sleep 超过超时时间）→ `Timeout`；⑨ 连接被拒 → `Network`；⑩ 未启用 → `Disabled`，且**没有发出任何连接**（假服务计数为 0）；⑪ 缺 Key → `MissingKey`；⑫ Ollama 预设不带 Key 也能请求成功；⑬ `Debug` 输出不含 Key；⑭ 错误信息不含 Key（假服务把收到的 Authorization 头原样放进错误体返回，验证被脱敏）；⑮ 请求头中确实带了 `Authorization: Bearer <key>`（由假服务检查）。
+   ⑤–⑮ 用 `std::net::TcpListener` 在测试中起假服务，端口用 `127.0.0.1:0` 自动分配。
+5. 在 feather-terminal 的 deb 中新增脚本 `/usr/bin/mengos-update`（以后统一用它更新所有 MengOS 的 deb）：依次从 `dev-latest` 下载 `feather-terminal_latest_amd64.deb`，以及**存在时**下载 `featherbot_latest_amd64.deb`，用 `sudo apt install -y` 安装，最后打印各包的版本。这样用户只要再运行一次 `mengos-update-terminal`，以后就有 `mengos-update` 命令，**不用手打脚本**。
+6. 提交信息：`feat(gateway): OpenAI-compatible gateway library`。
+
+**完成标准**：CI 全绿；`cargo test -p feather-gateway` ≥ 15 个通过（贴 `test result` 原文）；`cargo tree -i openssl-sys` 为空（贴原文）。
+
+**验收**：T17 不需要用户操作，直接继续 T18。
+
+---
+
+### T18：`feather-botd` 后台服务 + `featherbot` 命令行 + 打包
+
+**分支**：`task/T18-botd`
+**用户验收方式**：更新 deb，用真实 Key 在命令行和模型对话
+
+**要求**：
+
+1. 新建 crate `rust/crates/feather-bot`，编译出两个程序：`feather-botd`（后台服务）、`featherbot`（命令行）。公共代码放在库里。
+2. **存储位置**（目录不存在就创建；文件权限 `0600`、目录 `0700`）：
+   - `~/.config/mengos/featherbot/config.toml`：网关配置（不含 Key）；
+   - `~/.config/mengos/featherbot/secrets.toml`：`[keys] default = "<Key>"`；
+   - `~/.local/share/mengos/featherbot/bots.json`：Bot 列表；
+   - `~/.local/share/mengos/featherbot/conversations/<对话ID>.jsonl`：消息记录；
+   - `~/.local/share/mengos/featherbot/usage.jsonl`：每次调用一行：时间、Bot、对话、provider、model、prompt_tokens、completion_tokens、latency_ms、成功/错误类型。**不记录消息内容。**
+   - 文件损坏时：备份为 `.broken-<时间>`，使用默认值，在 stderr 打印警告，不准崩溃。
+3. **Bot 数据**：`id, name, persona（系统提示词）, model_override（可为空，空则用网关默认模型）, enabled, created_at`。首次运行时自动创建一个默认 Bot：名字“助手”，persona“你是 MengOS 中的中文助手，回答简洁准确。”
+4. **通信协议**：
+   - Unix socket：`$XDG_RUNTIME_DIR/mengos/featherbot.sock`，权限 `0600`；
+   - 每行一个 JSON 请求，每行一个 JSON 响应：请求 `{"v":1,"id":"<请求ID>","method":"...","params":{...}}`，响应 `{"v":1,"id":"...","ok":true,"result":...}` 或 `{"v":1,"id":"...","ok":false,"error":{"kind":"...","message":"..."}}`；
+   - 方法：`ping`、`status`、`list_bots`、`create_bot`、`update_bot`、`copy_bot`、`delete_bot`、`list_conversations`、`get_messages`、`send_message`、`clear_conversation`、`clear_all`、`get_usage_summary`、`get_config`、`set_config`；
+   - 每个客户端连接一个线程；模型调用阻塞在该线程，不影响其他客户端；
+   - `get_config` 返回的内容中 Key 只显示 `{"key_set": true, "key_len": N}`；
+   - 协议写进 `docs/FEATHERBOT_PROTOCOL.md`，每个方法给出请求和响应的示例。
+5. **systemd 用户服务**：`/usr/lib/systemd/user/feather-botd.service`，`Restart=on-failure`，`RestartSec=3`；deb 安装后执行 `systemctl --global enable feather-botd.service`（对以后登录的用户生效）。当前已登录的会话需要用户手动启动一次，在验收清单中写出命令。
+6. **`featherbot` 命令行**（全部通过 socket 与 botd 通信；连不上时提示“feather-botd 未运行，请执行：systemctl --user start feather-botd”）：
+   - `featherbot status`：服务状态、网关预设、base_url、模型、是否启用、Key 是否已设置（只显示长度）；
+   - `featherbot config preset <deepseek|dashscope|ollama|custom>`、`config model <名字>`、`config base-url <地址>`；
+   - `featherbot enable`：显示“将把你输入的消息发送到 <主机名>，是否继续？[y/N]”，输入 y 才启用；`featherbot disable`；
+   - `featherbot key set`：隐藏输入；`featherbot key import <文件>`：读取文件第一行、去掉首尾空白后保存，成功后提示“已保存（长度 N）。请删除原文件：<路径>”；`featherbot key clear`；
+   - `featherbot bots`：列出 Bot；
+   - `featherbot chat "<消息>" [--bot <名字>]`：发送到该 Bot 的私聊并打印回复，最后一行打印 `tokens: 输入 X / 输出 Y`（未返回时打印“供应商未返回”）和耗时；
+   - `featherbot history [--bot <名字>]`、`featherbot clear [--bot <名字> | --all]`（`--all` 需要输入 y 确认）；
+   - `featherbot usage`：按 Bot 和模型汇总调用次数、token、平均耗时。
+7. **共享文件夹脚本** `/usr/bin/mengos-mount-shared`（帮助用户把 Key 文件放进虚拟机）：
+   - 创建 `~/共享`，执行 `vmhgfs-fuse .host:/ ~/共享 -o subtype=vmhgfs-fuse`；
+   - 已挂载就提示“已挂载”；失败时提示“请先在 VMware：虚拟机 → 设置 → 选项 → 共享文件夹 中启用并添加一个文件夹”；
+   - 在 CI 中确认 `vmhgfs-fuse` 命令由哪个包提供（`dpkg -S`），把这个包写入 deb 的依赖。
+8. **打包**：`featherbot` deb 包含 `feather-botd`、`featherbot`、systemd 单元、`mengos-mount-shared`；版本号与 feather-terminal 使用同一套规则；`publish-deb` 同时发布 `featherbot_latest_amd64.deb`。把 `featherbot` 加入 ISO 的构建（`build-deb` job 生成两个 deb）。
+9. **测试 ≥ 15 个**：配置读写与损坏恢复；secrets 文件权限为 0600；Bot 增删改复制；对话 JSONL 读写和“只取最近 20 条”；清空单个/全部；usage 汇总计算；协议请求/响应的序列化；未知方法返回错误；**集成测试**：在临时目录启动 botd（用环境变量指定 socket 和数据目录），连接假模型服务，跑一遍 `send_message`，检查回复、JSONL、usage 都正确，并检查数据目录中找不到假 Key。
+10. **CI 冒烟**（`rust.yml` 新增 job `bot-smoke`）：启动假模型服务（固定回复“这是来自测试服务的回复”）→ 启动 `feather-botd` → `featherbot config preset custom` → `config base-url http://127.0.0.1:<端口>/v1` → 通过 stdin 设置假 Key → `featherbot enable`（输入 y）→ `featherbot chat "你好"`。日志中应看到：`这是来自测试服务的回复`、`tokens: 输入`。最后执行第一部分第 2 条第 5 点的 grep 检查。
+11. 提交信息：`feat(bot): feather-botd service and featherbot CLI`。
+
+**完成标准**：CI 全绿；bot-smoke 日志中有上面两段文字（贴原文）；`dev-latest` 中有 `featherbot_latest_amd64.deb`（给出大小）。
+
+**本任务的验收清单**（写进汇报，用户照着做）：
+
+| 编号 | 你要做的操作 | 应该看到的结果 | 如果不对，请发给我 |
+|---|---|---|---|
+| A0 | **只需更新 deb**。打开终端运行 `mengos-update-terminal`，然后运行 `mengos-update` | 显示 feather-terminal 和 featherbot 两个包的版本 | 输出原文 |
+| A1 | 运行 `systemctl --user start feather-botd`，再运行 `featherbot status` | 服务运行中；网关“未启用”；Key“未设置” | 输出原文 |
+| A2 | 运行 `featherbot chat "你好"` | 提示“网关未启用”，**没有**任何假回复 | 输出原文 |
+| A3 | **准备 Key**（任选一种）：①手打：`featherbot key set`，输入时屏幕不显示；②导入文件：在 Windows 上把 Key 存成 `key.txt`，VMware 中启用共享文件夹并添加这个文件所在目录，虚拟机中运行 `mengos-mount-shared`，然后运行 `featherbot key import ~/共享/<文件夹名>/key.txt` | 显示“已保存（长度 N）”。用②时，导入后在 Windows 里删除 key.txt | 错误原文（**不要把 Key 发给任何人**） |
+| A4 | 如果你的 Key 不是 DeepSeek 的，运行对应命令，例如 `featherbot config preset dashscope` | `featherbot status` 显示对应地址 | 输出原文 |
+| A5 | 运行 `featherbot enable`，看提示内容后输入 `y` | 提示中写明要发送到的主机名；之后状态为“已启用” | 输出原文 |
+| A6 | 运行 `featherbot chat "用一句话介绍 Debian"` | 收到**真实**模型回复；最后显示 token 数和耗时 | 输出原文 |
+| A7 | 再运行 `featherbot chat "我上一句问了什么？"` | 回答能提到 Debian（说明带上了上下文） | 输出原文 |
+| A8 | 运行 `featherbot usage` | 有 2 次调用记录，token 数与 A6、A7 一致 | 输出原文 |
+| A9 | 运行 `grep -r "<你的 Key 的前 8 位>" ~/.local/share/mengos ~/.cache` | **没有任何输出** | 有输出时只告诉我文件名 |
+| A10 | 运行 `ls -l ~/.config/mengos/featherbot/` | `secrets.toml` 的权限是 `-rw-------` | 输出原文 |
+| A11 | 注销后重新登录，直接运行 `featherbot status` | 服务已自动运行（不需要再手动 start） | 输出原文 |
+
+---
+
+### T19：FeatherBot 独立窗口——Bot 管理 + 私聊
+
+**分支**：`task/T19-bot-gui`
+**用户验收方式**：更新 deb（`mengos-update`）
+
+**要求**：
+
+1. 新建 crate `rust/crates/feather-bot-ui`，程序名 `featherbot-gui`，打包进 `featherbot` deb；新增 `/usr/share/applications/mengos-featherbot.desktop`（名称“FeatherBot”，图标名由 CI 核实存在），并让它出现在桌面（与 FeatherTerminal 相同的方式）。
+2. GUI **只通过 socket 和 `feather-botd` 通信**，不直接读写数据文件，不直接调用模型。所有 socket 请求在后台线程中执行。
+3. **布局**（窗口默认 1100×700）：
+   - **左栏**（宽 260px）：上面是“Bot”列表（名称 + 状态点：启用为紫色、停用为灰色），下面是“公共群聊”入口（T20 实现，本任务显示为灰色并提示“T20 实现”）；左栏底部有“+ 新建 Bot”按钮；
+   - **中间**：当前 Bot 的私聊。上方显示 Bot 名称和所用模型；中间是消息列表（用户消息靠右、浅紫底；Bot 消息靠左、白底；每条消息下面一行小字：时间，Bot 消息还显示 token 数和耗时）；下方是多行输入框 + “发送”按钮，`Ctrl+Enter` 发送；
+   - **右栏**（宽 300px，可隐藏）：标题“共享 GUI 工作区”，内容“尚未实现（第四批）：所有 Bot 共用一个独立的图形工作环境，操作冲突自动排队。”——**不准放假画面**。
+4. **Bot 管理**：右键 Bot（或点名称旁的 `···`）弹出菜单：编辑、复制、停用/启用、删除（删除需确认，并说明会删除该 Bot 的私聊记录）。编辑对话框可修改：名称、persona、模型（留空 = 使用网关默认模型）。
+5. **发送消息时**：输入框和发送按钮变为不可用，显示“正在等待模型回复…”；收到回复后恢复。错误时在消息列表中插入一条红色的系统提示，内容为错误的中文说明 + 原文。
+6. **网关状态条**（窗口顶部）：未启用时显示黄色提示条“模型网关未启用”+ 按钮“设置”；点击打开设置对话框：预设、base_url、模型、超时、Key 状态（只显示“已设置（长度 N）/ 未设置”）、“设置 Key”（隐藏输入框）、“启用”开关（第一次打开时弹出确认，写明主机名）。
+7. **清空**：私聊标题栏菜单中有“清空本对话”（需确认）。
+8. 样式按第一部分第 4 条，CSS 单独一个文件。
+9. **测试**：纯逻辑（消息列表的展示模型、时间格式化、token 文字“输入 X / 输出 Y / 供应商未返回”）≥ 6 个单元测试。
+10. **gui-smoke**：启动假模型服务 + botd + `featherbot-gui`，自动输入“你好”并发送，截图 `shot-bot.png`。截图中应看到：左栏 Bot“助手”；中间用户消息“你好”；Bot 回复“这是来自测试服务的回复”；右栏标题“共享 GUI 工作区”。再截一张未启用网关时的 `shot-bot-disabled.png`，应看到黄色提示条“模型网关未启用”。
+11. 提交信息：`feat(bot-ui): FeatherBot window with bot management and private chat`。
+
+**本任务的验收清单**：
+
+| 编号 | 你要做的操作 | 应该看到的结果 | 如果不对，请发给我 |
+|---|---|---|---|
+| A0 | **只需更新 deb**：运行 `mengos-update` | 新版本号 | 输出原文 |
+| A1 | 双击桌面上的 FeatherBot（或在菜单中搜索） | 窗口打开，左栏有“助手”，T18 验收 A6、A7 中的对话已显示 | 截图 |
+| A2 | 给“助手”发送“今天适合学什么编程语言？” | 显示“正在等待…”，然后出现真实回复和 token 数 | 截图 |
+| A3 | 新建 Bot：名称“翻译官”，persona“把用户的话翻译成英文，只输出译文”，发送“我喜欢 Linux” | 回复英文译文 | 截图 |
+| A4 | 复制“翻译官”，把副本改名“翻译官2”，再删除它 | 列表正确变化；删除前有确认 | 截图 |
+| A5 | 在终端运行 `featherbot bots` | 与窗口中的 Bot 列表一致 | 输出原文 |
+| A6 | 运行 `featherbot disable`，然后在窗口中发送消息 | 顶部出现黄色提示条，发送后显示“网关未启用”的红色提示，**没有假回复** | 截图 |
+| A7 | 点“设置”，重新启用 | 弹出确认并写明主机名，启用后可正常对话 | 截图 |
+| A8 | 看右栏 | 显示“共享 GUI 工作区：尚未实现（第四批）”，没有假画面 | 截图 |
+| A9 | 对“翻译官”使用“清空本对话” | 消息列表变空；`featherbot history --bot 翻译官` 也为空 | 截图 |
+
+---
+
+### T20：公共群聊 + 每个 Bot 指定模型
+
+**分支**：`task/T20-group`
+**用户验收方式**：更新 deb
+
+**要求**：
+
+1. **公共群聊**（全系统只有一个，ID 固定为 `group-public`）：
+   - 用户在群里发一条消息后：如果消息中有 `@Bot名称`，只有被 @ 的 Bot 回复；如果没有 @ 任何人，所有**已启用**的 Bot 按列表顺序**依次**回复；
+   - 每个 Bot 回复时，发给模型的上下文 = 该 Bot 的 persona + 群聊最近 20 条消息，每条消息前加说话人，例如 `[用户] …`、`[翻译官] …`；
+   - 一个 Bot 出错不影响后面的 Bot，错误作为一条系统消息显示在群里；
+   - 回复是一个一个出现的：每个 Bot 回复完成后立即显示，不要等全部完成；
+   - Bot 的私聊记录和群聊记录相互隔离：Bot 在私聊里说过的话不会出现在群聊上下文中，反之亦然。
+2. **协议**：新增 `send_group_message`（返回本轮会回复的 Bot 列表）和 `get_group_events`（客户端每 1 秒轮询一次，获取新消息，参数为上次收到的最后一条消息 ID）。写进 `docs/FEATHERBOT_PROTOCOL.md`。
+3. **每个 Bot 指定模型**：T19 编辑对话框中的“模型”字段在请求时真正生效；消息下面的小字显示实际使用的模型名（来自响应的 `model` 字段）。
+4. **GUI**：左栏的“公共群聊”可点击；群聊中每条 Bot 消息显示 Bot 名字；输入 `@` 时弹出已启用 Bot 名称的补全列表。
+5. **CLI**：`featherbot group "<消息>"`：打印每个 Bot 的回复（带名字）；`featherbot group-history`；`featherbot clear --group`。
+6. **测试 ≥ 8 个**：解析 @（包括中文名、多个 @、@ 不存在的名字、名字是另一个名字的前缀）；只有启用的 Bot 回复；上下文拼接格式；私聊与群聊隔离；一个 Bot 出错后其他 Bot 继续。
+7. **CI**：假服务根据请求中的模型名返回不同回复（例如模型 `fake-a` 返回“我是A”，`fake-b` 返回“我是B”）。bot-smoke 中建两个 Bot 分别指定这两个模型，群发“大家好”，日志中应依次看到“我是A”“我是B”；再发“@B机器人 你好”，只看到“我是B”。gui-smoke 截图 `shot-group.png`，应看到群聊中两个 Bot 各自的回复和名字。
+8. 提交信息：`feat(bot): public group chat and per-bot model`。
+
+**本任务的验收清单**：
+
+| 编号 | 你要做的操作 | 应该看到的结果 | 如果不对，请发给我 |
+|---|---|---|---|
+| A0 | **只需更新 deb**：`mengos-update` | 新版本号 | 输出原文 |
+| A1 | 确保有“助手”和“翻译官”两个已启用的 Bot，进入“公共群聊”，发送“大家好，请各自介绍一下” | 两个 Bot 依次回复，每条消息有名字 | 截图 |
+| A2 | 发送“@翻译官 今天天气很好” | 只有翻译官回复 | 截图 |
+| A3 | 输入 `@` | 弹出 Bot 名称列表 | 截图 |
+| A4 | 停用“翻译官”，再群发一条消息 | 只有“助手”回复 | 截图 |
+| A5 | （如果你的服务商有第二个模型，例如 DeepSeek 的 `deepseek-reasoner`）编辑“助手”，模型填这个名字，发一条消息 | 消息下方显示的模型名变成新模型 | 截图 |
+| A6 | 打开“翻译官”的私聊 | 看不到群聊里的消息 | 截图 |
+
+---
+
+### T21：终端助手页 + 个人资料页的 AI 统计
+
+**分支**：`task/T21-assistant`
+**用户验收方式**：更新 deb
+
+**要求**：
+
+1. 把 `sidebar/assistant.rs` 的占位替换为真实页面（侧栏宽度约 350px，按 HANDOFF 第 5.5 条注意不要被截断）：
+   - 顶部：Bot 下拉框（来自 `list_bots`，只列出已启用的）+ “在 FeatherBot 中打开”按钮（启动 `featherbot-gui`）；
+   - 中间：与所选 Bot 的**私聊**消息（与 FeatherBot 窗口中是同一个对话，两边内容一致）；
+   - 底部：多行输入框 + 发送按钮，`Ctrl+Enter` 发送；
+   - 一个开关“附带当前目录路径”（默认关闭）：打开后在消息前加一行 `（当前目录：<路径>）`。**本批不提供附带终端输出、文件内容、命令历史的功能。**
+   - 页面底部固定一行小字：“只发送你输入的文字。终端内容不会被自动发送。”
+2. **状态提示**（不准有假回复）：
+   - botd 没运行：“FeatherBot 服务未运行”+ 按钮“启动服务”（执行 `systemctl --user start feather-botd`，执行结果显示出来）；
+   - 网关未启用：“模型网关未启用”+ 按钮“打开设置”（启动 `featherbot-gui`）；
+   - 没有启用的 Bot：“没有可用的 Bot”。
+3. **焦点**：在助手页输入时，键盘输入进入助手输入框；按 `Esc` 焦点回到终端。发送后焦点**留在**输入框。
+4. **个人资料页**：把“AI 使用统计：未关联”替换为来自 `get_usage_summary` 的真实数据：总调用次数、输入/输出 token 总数（区分“供应商未返回”的调用次数）、平均耗时、最常用的 Bot 和模型。botd 未运行时显示“未关联（FeatherBot 服务未运行）”。
+5. 密码库页文字改为：“尚未实现（第四批：FeatherVault，基于 KeePassXC）”。
+6. **测试 ≥ 6 个**：消息加上目录前缀的格式；统计数字的展示文字；各种状态提示的判断逻辑。
+7. **gui-smoke**：启动假服务 + botd + FeatherTerminal，点侧栏**第 4 个**图标，输入“你好”并发送，截图 `shot-assistant.png`：应看到 Bot 下拉框显示“助手”、用户消息“你好”、回复“这是来自测试服务的回复”、底部小字“只发送你输入的文字”。再点**第 5 个**图标截图 `shot-profile-ai.png`：应看到“总调用次数 1”。
+8. 提交信息：`feat(terminal): assistant page connected to feather-botd`。
+
+**本任务的验收清单**：
+
+| 编号 | 你要做的操作 | 应该看到的结果 | 如果不对，请发给我 |
+|---|---|---|---|
+| A0 | **只需更新 deb**：`mengos-update` | 新版本号 | 输出原文 |
+| A1 | 打开 FeatherTerminal，点侧栏第 4 个图标 | 显示与“助手”的私聊，内容与 FeatherBot 窗口中一致 | 截图 |
+| A2 | 发送“ls -la 是什么意思？” | 收到真实回复；FeatherBot 窗口中同一对话也出现这条消息 | 截图 |
+| A3 | 打开“附带当前目录路径”，`cd /etc` 后发送“这个目录一般放什么？” | 回复提到 `/etc` 的用途 | 截图 |
+| A4 | 在助手输入框打字后按 `Esc`，继续打字 | 文字进入终端 | — |
+| A5 | 运行 `systemctl --user stop feather-botd`，看助手页 | 显示“FeatherBot 服务未运行”和“启动服务”按钮；点击后恢复 | 截图 |
+| A6 | 点第 5 个图标（个人资料） | AI 统计显示真实的调用次数和 token，与 `featherbot usage` 一致 | 截图 + 输出 |
+| A7 | 点第 6 个图标 | 显示“尚未实现（第四批：FeatherVault，基于 KeePassXC）” | — |
+
+---
+
+### T22：第三批收尾
+
+**分支**：`task/T22-wrapup`
+**用户验收方式**：下载一次 ISO
+
+**要求**：
+
+1. 更新 `README.md`：FeatherBot 的组成（botd / GUI / CLI）、如何配置模型和导入 Key（含共享文件夹方法）、`mengos-update` 的用法、数据存放位置、如何清空历史。
+2. 更新 `docs/USER_GUIDE_ZH.md`：新增“FeatherBot”一章和“终端助手页”一节；写清楚**“数据发到哪里”**：只有你输入的文字会发送到你配置的服务商地址；Key 存在哪里、权限是什么；当前 Key 存储是过渡方案，第四批迁到 KeePassXC。
+3. 更新 `docs/STATUS.md`（T17–T22）和 `docs/DECISIONS.md`。
+4. 触发 ISO 构建，汇报 ISO 文件名、大小、SHA256。确认 `.packages.txt` 中有 `featherbot` 一行（贴原文）。
+5. 提交信息：`docs: batch-3 wrap-up`。
+
+**本任务的验收清单**：
+
+| 编号 | 你要做的操作 | 应该看到的结果 | 如果不对，请发给我 |
+|---|---|---|---|
+| A0 | **下载新 ISO**，`Get-FileHash` 核对 SHA256 | 一致 | 两个值 |
+| A1 | 新建虚拟机，用新 ISO 安装（或用 Live 模式），登录 | 桌面上有 FeatherTerminal 和 FeatherBot 两个图标 | 截图 |
+| A2 | 运行 `featherbot status` | 服务已自动运行，网关“未启用”，Key“未设置”（新系统不带任何 Key） | 输出原文 |
+| A3 | 按 T18 的 A3–A6 配置 Key 并对话 | 真实回复 | 截图 |
+| A4 | 阅读 GitHub 上的 README 和用户手册 | 能看懂如何配置和使用 | 意见 |
+
+---
+
+### T23：视觉改造可行性评估（只写报告，不改任何代码和配置）
+
+**分支**：`task/T23-visual-assessment`
+**用户验收方式**：阅读报告并做决定
+
+**背景**：用户认可了 `docs/design/visual-reference.jpg` 的视觉方向，但 `VISUAL_BASELINE.md` 第 6 节规定：真正改造前必须先核对可行性、明确修改范围、获得用户批准。
+
+**要求**：新建 `docs/design/VISUAL_ASSESSMENT.md`，**只写报告**，内容包括：
+
+1. **逐项对照表**：把效果图拆成至少 12 个元素（壁纸、顶部栏、顶部栏左侧应用菜单、顶部栏右侧状态区、桌面图标、窗口圆角与阴影、窗口按钮样式、深色 FeatherTerminal、FeatherPulse 小部件、右侧控制中心、通知中心、底部 Dock、应用图标风格），每项写：
+   - 当前 MengOS 的实际状态；
+   - 在 Xfce 4.20 + xfwm4 + VMware 上能否实现，用什么现成组件实现（例如 Xfce 面板插件、xfwm4 主题、GTK CSS、Debian 现有的软件包）；
+   - 需要的工作量（小 / 中 / 大）；
+   - 对性能的影响（VMware 下是否需要合成器特效）。
+2. **与已有设计的冲突清单**：例如原任务书写过“不做仿 Dock、不加底部启动栏”，而效果图底部有 Dock——这类冲突**不准自己决定**，逐条列出，写明两种选择各自的影响，交给用户选择。
+3. **建议的分阶段方案**：例如“阶段 1：配色、壁纸、GTK/xfwm4 主题、深色终端配色；阶段 2：图标；阶段 3：控制中心/通知中心……”，每个阶段列出会修改的文件范围。
+4. **原创图标的来源方案**：说明如何在不使用 Apple 素材的前提下得到统一风格的图标（例如自己写 SVG、使用自由许可的图标主题并注明许可证），每种方案的许可证情况。
+5. 报告最后列出“需要用户决定的问题”，编号列出。
+6. 提交信息：`docs: visual feasibility assessment`。
+
+**本任务的验收清单**：
+
+| 编号 | 你要做的操作 | 应该看到的结果 |
+|---|---|---|
+| A1 | 在 GitHub 上打开 `docs/design/VISUAL_ASSESSMENT.md` | 有逐项对照表、冲突清单、分阶段方案 |
+| A2 | 确认这个 PR 只改了 `docs/` 下的文件 | PR 的“Files changed”中只有 docs 文件 |
+| A3 | 回答报告最后的问题，把答案发给任务书作者 | — |
+
+**T23 完成后**：在汇报最后写：“第三批任务 T17–T23 已全部完成，请用户找任务书作者生成第四批任务卡（FeatherVault / 共享 GUI 工作区 / 视觉改造）。”

@@ -82,3 +82,13 @@
 | 2026-11-28 | 常用命令只统计「每行第一个单词」，zsh 扩展历史前缀 `: 时间:耗时;` 用纯函数剥掉 | 任务书要求「只统计命令名称，不显示参数」；参数里可能带密码，一律不进统计结果 |
 | 2026-11-28 | 历史文件不存在显示「暂无历史记录」，读不出 UTF-8 显示「历史文件读不出来（可能不是 UTF-8 编码）」 | 不猜内容、不静默失败；CI 容器里没有历史文件，正好验证了这条分支 |
 | 2026-11-28 | 个人资料页数据在后台线程读、界面先显示「正在读取…」 | 读 `/etc/passwd`、`~/.zsh_history` 都是阻塞 IO，不能放 GTK 主线程 |
+| 2026-11-28 | FeatherBot 按原设计分三部分：用户级后台服务 `feather-botd`、独立窗口应用 FeatherBot、命令行 `featherbot`；FeatherTerminal 的「终端助手」页只是 `feather-botd` 的客户端 | 任务书第三批第零部分第 1 条：所有 Bot、对话、模型调用都在 botd 里，每个终端不自己调模型，避免重复计费和状态分裂 |
+| 2026-11-28 | 模型网关统一走 OpenAI 兼容接口 `POST <base_url>/chat/completions`，预置 DeepSeek（默认预设）、阿里云百炼兼容模式、本地 Ollama、自定义；**默认状态是未启用** | 第三批第零部分第 2 条；OpenAI 兼容是最通用的形式，以后接 LiteLLM 只需改 base_url |
+| 2026-11-28 | Key 支持手打（隐藏输入）和从文件导入两种方式；存放在 `~/.config/mengos/featherbot/secrets.toml`（权限 0600），配置文件里只写 `key_id`；这是过渡方案，第四批随 FeatherVault 迁到 KeePassXC | 第三批第零部分第 3 条；用户无法往虚拟机里粘贴长字符串，所以必须支持「VMware 共享文件夹 + 文件导入」 |
+| 2026-11-28 | 默认不联网：网关未启用前不发出任何网络请求；第一次启用时确认要发往哪个主机；启用后每次请求不再二次确认；**不自动发送终端输出、文件内容或命令历史**，只发送用户亲手输入的文字 | 第三批第零部分第 4 条（隐私要求） |
+| 2026-11-28 | 模型回复整段返回（`stream: false`），暂不做逐字流式输出 | 第三批第零部分第 5 条；整段返回易于测试和验收 |
+| 2026-11-28 | 对话历史存 `~/.local/share/mengos/featherbot/conversations/<对话ID>.jsonl`（权限 0600），保留到用户手动清空；发给模型的上下文取该对话最近 20 条（可配置） | 第三批第零部分第 6 条 |
+| 2026-11-28 | 密码库本批不做，`sidebar/vault.rs` 保持占位（文字改为「尚未实现（第四批：FeatherVault，基于 KeePassXC）」）；**不写任何加密代码**，`argon2`、`chacha20poly1305`、`age` 都不采用 | 第三批第零部分第 7 条：原设计规定密码库以 KeePassXC 为唯一存储底层 |
+| 2026-11-28 | CI 只用本地假服务验证模型调用：Rust 测试用 `std::net::TcpListener` 起假 HTTP 服务，gui-smoke 可用 python3 假服务；CI 永远不调真实模型、不放任何 Key，真实模型由用户在虚拟机里验证 | 第三批第零部分第 8 条；CI 里没有 Key，也不该产生外部调用费用 |
+| 2026-11-28 | 第三批只允许引入这些 crate：`serde`/`serde_json`、`toml`、`thiserror`、`ureq`（仅 rustls，禁 `native-tls`）、`rpassword`、`uuid`(v4)、`async-channel`；时间戳用 `SystemTime`，不引 `chrono` | 第三批第一部分第 1 条：控制依赖树、避免 OpenSSL |
+| 2026-11-28 | 视觉改造本批只用于新写的 FeatherBot 窗口（蓝紫 `#7B6CF6` + 暖桃 `#F4B89A`，CSS 单独一个文件）；桌面、面板、FeatherTerminal 外观本批不动，T23 只做可行性评估 | 第三批第一部分第 4 条 + `docs/design/VISUAL_BASELINE.md`：功能文档优先，未经批准不改外观 |
