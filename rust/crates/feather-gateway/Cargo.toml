@@ -1,0 +1,16 @@
+[package]
+name = "feather-gateway"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "MengOS 的 OpenAI 兼容模型网关（纯库，不依赖 GTK）"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+# 只开默认特性（rustls + gzip）与 json：禁止 native-tls，避免引入 openssl-sys
+ureq = { version = "3", features = ["json"] }
+
+[dev-dependencies]
+toml = "1"

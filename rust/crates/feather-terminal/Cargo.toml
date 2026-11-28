@@ -26,4 +26,6 @@ depends = "$auto, zsh"
 assets = [
     ["target/release/feather-terminal", "usr/bin/feather-terminal", "755"],
     ["assets/mengos-terminal.desktop", "usr/share/applications/mengos-terminal.desktop", "644"],
+    # T17：以后统一用 mengos-update 更新所有 MengOS 的 deb
+    ["assets/mengos-update", "usr/bin/mengos-update", "755"],
 ]
