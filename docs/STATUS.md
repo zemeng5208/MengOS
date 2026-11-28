@@ -80,7 +80,7 @@
 
 ## 下一步要执行的命令
 
-第二批（T11–T16）已全部完成并合并。验收按用户要求**集中到最后一起做**：
+第二批（T11–T16）已全部完成并合并。给任务书作者写第三批任务卡的交接说明在 `docs/HANDOFF_BATCH3.md`。验收按用户要求**集中到最后一起做**：
 
 1. 在 MengOS 里更新终端（不用重下 ISO）：跑 `mengos-update-terminal`，拿到 `0.0.1+60`
 2. 或者装最新 ISO：Actions → `build-iso` 最新一次成功运行 → Artifacts → `mengos-iso`
