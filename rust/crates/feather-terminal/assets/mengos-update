@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# 作用：更新所有 MengOS 自研程序的 deb（feather-terminal、featherbot）。
+# 用法：mengos-update
+# 说明：featherbot 的 deb 还没发布时自动跳过，不会报错。
+set -euo pipefail
+
+BASE="https://github.com/zemeng5208/MengOS/releases/download/dev-latest"
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+
+echo "下载地址：$BASE"
+
+install_deb() {
+    local name="$1"
+    local url="$2"
+    echo "== 下载 $name =="
+    if ! wget -q --show-progress -O "$TMP/$name.deb" "$url"; then
+        echo "下载失败：$url"
+        return 1
+    fi
+    sudo apt install -y "$TMP/$name.deb"
+}
+
+install_deb feather-terminal "$BASE/feather-terminal_latest_amd64.deb"
+
+# featherbot 从 T18 起才有；用 --spider 探测，不存在就跳过
+if wget -q --spider "$BASE/featherbot_latest_amd64.deb" 2>/dev/null; then
+    install_deb featherbot "$BASE/featherbot_latest_amd64.deb"
+else
+    echo "未找到 featherbot 的 deb（可能还没发布），跳过。"
+fi
+
+echo "== 已安装版本 =="
+for package in feather-terminal featherbot; do
+    if dpkg-query -W -f='${Package} ${Version}\n' "$package" 2>/dev/null; then
+        :
+    else
+        echo "$package 未安装"
+    fi
+done
+
+echo "更新完成。请关闭所有 FeatherTerminal / FeatherBot 窗口后重新打开。"
