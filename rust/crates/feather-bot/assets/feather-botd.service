@@ -1,0 +1,17 @@
+[Unit]
+Description=MengOS 模型网关后台服务（feather-botd）
+Documentation=https://github.com/zemeng5208/MengOS/blob/main/docs/FEATHERBOT_PROTOCOL.md
+# 网关默认不联网；这里只保证用户登录后服务在跑，不会主动发任何请求
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/feather-botd
+Restart=on-failure
+RestartSec=3
+# 日志看这里：journalctl --user -u feather-botd -e
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=default.target

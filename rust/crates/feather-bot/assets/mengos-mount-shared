@@ -1,0 +1,28 @@
+#!/bin/sh
+# 作用：把 VMware 的共享文件夹挂到 ~/共享，方便把 API Key 文件放进虚拟机。
+# 用法：mengos-mount-shared
+set -e
+
+SHARE="$HOME/共享"
+mkdir -p "$SHARE"
+
+if mountpoint -q "$SHARE" 2>/dev/null; then
+    echo "已挂载：$SHARE"
+    exit 0
+fi
+
+if ! command -v vmhgfs-fuse >/dev/null 2>&1; then
+    echo "没有找到 vmhgfs-fuse 命令。请先安装：sudo apt install open-vm-tools"
+    exit 1
+fi
+
+if vmhgfs-fuse .host:/ "$SHARE" -o subtype=vmhgfs-fuse; then
+    echo "已挂载：$SHARE"
+    echo "里面能看到这些文件夹："
+    ls -1 "$SHARE" 2>/dev/null | head -n 20
+    echo
+    echo "下一步：featherbot key import $SHARE/<文件夹名>/key.txt"
+else
+    echo "挂载失败。请先在 VMware：虚拟机 → 设置 → 选项 → 共享文件夹 中启用并添加一个文件夹。"
+    exit 1
+fi

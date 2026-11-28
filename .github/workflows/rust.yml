@@ -223,6 +223,178 @@ jobs:
             rust/shot-tabs.png
           if-no-files-found: error
 
+  # T18：真的把 feather-botd 跑起来，用命令行走一遍完整流程：
+  # 没有服务时的提示 → status → 设 Key → 启用 → 聊天（连 CI 里的假模型服务）
+  # → 看记录 → 看用量 → 清空；顺便打一个 featherbot .deb 检查内容、权限与用户服务。
+  # 假模型服务是本地 Python 脚本，不访问任何真实模型，也不需要真 Key。
+  bot-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container:
+      image: rust:1.100.0-trixie
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v4
+      - name: 安装冒烟测试与打包需要的工具
+        run: |
+          apt-get update
+          apt-get install -y python3 systemd dpkg-dev
+      - name: 安装 cargo-deb
+        run: cargo install cargo-deb --locked
+      - name: 编译 release 版 feather-botd 与 featherbot
+        run: cargo build --release -p featherbot
+      - name: 打包 featherbot .deb 并检查内容
+        run: |
+          VERSION="0.0.1+${GITHUB_RUN_NUMBER}"
+          echo "deb 版本号：$VERSION"
+          cargo deb -p featherbot --deb-version "$VERSION" \
+            --output target/debian/featherbot_latest_amd64.deb
+          ls -l target/debian/*.deb
+          echo "== 控制信息 =="
+          dpkg-deb -I target/debian/featherbot_latest_amd64.deb
+          echo "== 文件列表（注意权限位）=="
+          dpkg-deb -c target/debian/featherbot_latest_amd64.deb
+      - name: 安装 deb 并检查用户服务
+        run: |
+          dpkg -i --force-depends target/debian/featherbot_latest_amd64.deb
+          dpkg-query -W -f='${Package} ${Version}\n' featherbot
+          echo "== 安装后的文件 =="
+          dpkg -L featherbot | sort
+          echo "== 权限 =="
+          ls -l /usr/bin/featherbot /usr/bin/feather-botd /usr/bin/mengos-mount-shared \
+                /usr/lib/systemd/user/feather-botd.service
+          test -x /usr/bin/featherbot
+          test -x /usr/bin/feather-botd
+          test -x /usr/bin/mengos-mount-shared
+          echo "== postinst 是否把用户服务设成默认启动 =="
+          ls -l /etc/systemd/user/default.target.wants/ || true
+          test -L /etc/systemd/user/default.target.wants/feather-botd.service
+      - name: 命令行 + 后台服务端到端冒烟
+        run: |
+          set -u
+          export MENGOS_FEATHERBOT_CONFIG_DIR="$PWD/tmp-smoke/config"
+          export MENGOS_FEATHERBOT_DATA_DIR="$PWD/tmp-smoke/data"
+          export MENGOS_FEATHERBOT_SOCKET="$PWD/tmp-smoke/run/featherbot.sock"
+          rm -rf tmp-smoke
+          mkdir -p tmp-smoke/run
+          BIN=target/release
+
+          echo "== 1) 没有 feather-botd 时应当给出任务书要求的那句提示 =="
+          set +e
+          out=$("$BIN/featherbot" status 2>&1)
+          code=$?
+          set -e
+          echo "$out"
+          echo "退出码：$code"
+          if [ "$code" -eq 0 ]; then
+            echo "错误：没有 feather-botd 时 status 竟然成功了"
+            exit 1
+          fi
+          case "$out" in
+            *"feather-botd 未运行，请执行：systemctl --user start feather-botd"*)
+              echo "OK：提示文字与任务书一致" ;;
+            *)
+              echo "错误：提示文字不对"
+              exit 1 ;;
+          esac
+
+          echo "== 2) 起一个本地假模型服务（不连任何真实模型）=="
+          cat > /tmp/fake_model.py <<'PY'
+          import json
+          from http.server import BaseHTTPRequestHandler, HTTPServer
+
+          class Handler(BaseHTTPRequestHandler):
+              def do_POST(self):
+                  length = int(self.headers.get("Content-Length", "0"))
+                  body = self.rfile.read(length)
+                  with open("/tmp/fake_model_requests.jsonl", "ab") as handle:
+                      handle.write(body + b"\n")
+                  out = json.dumps({
+                      "model": "test-model",
+                      "choices": [{"message": {"role": "assistant", "content": "CI 假服务的回复"}}],
+                      "usage": {"prompt_tokens": 7, "completion_tokens": 3},
+                  }).encode()
+                  self.send_response(200)
+                  self.send_header("Content-Type", "application/json")
+                  self.send_header("Content-Length", str(len(out)))
+                  self.end_headers()
+                  self.wfile.write(out)
+
+              def log_message(self, *args):
+                  pass
+
+          HTTPServer(("127.0.0.1", 8799), Handler).serve_forever()
+          PY
+          python3 /tmp/fake_model.py &
+          FAKE=$!
+          sleep 1
+
+          echo "== 3) 启动 feather-botd =="
+          "$BIN/feather-botd" >tmp-smoke/botd.log 2>&1 &
+          BOTD=$!
+          for _ in $(seq 1 50); do
+            if [ -S "$MENGOS_FEATHERBOT_SOCKET" ]; then break; fi
+            sleep 0.2
+          done
+          if [ ! -S "$MENGOS_FEATHERBOT_SOCKET" ]; then
+            echo "错误：socket 没出现"
+            cat tmp-smoke/botd.log || true
+            exit 1
+          fi
+          echo "socket 权限：$(stat -c '%a' "$MENGOS_FEATHERBOT_SOCKET")"
+
+          echo "== 4) 配置、Key、启用、聊天、历史、用量 =="
+          "$BIN/featherbot" status
+          "$BIN/featherbot" config preset custom
+          "$BIN/featherbot" config base-url "http://127.0.0.1:8799/v1"
+          "$BIN/featherbot" config model test-model
+          printf 'sk-test-FAKE-0000\n' | "$BIN/featherbot" key set
+          printf 'y\n' | "$BIN/featherbot" enable
+          "$BIN/featherbot" status
+          "$BIN/featherbot" bots
+          "$BIN/featherbot" chat "你好"
+          "$BIN/featherbot" history
+          "$BIN/featherbot" usage
+
+          echo "== 5) 假模型服务收到的请求（必须是 stream:false）=="
+          cat /tmp/fake_model_requests.jsonl
+          grep -q '"stream":false' /tmp/fake_model_requests.jsonl
+          echo "OK：请求里 stream=false"
+
+          echo "== 6) 数据文件的权限与内容 =="
+          find tmp-smoke -type f -printf '%m %p\n' | sort
+          test -s tmp-smoke/data/usage.jsonl
+          if grep -rIl 'sk-test-FAKE-0000' tmp-smoke/data tmp-smoke/run 2>/dev/null; then
+            echo "错误：数据目录或运行目录里出现了 Key"
+            exit 1
+          fi
+          echo "OK：数据目录与运行目录里没有 Key"
+          if grep -q 'sk-test-FAKE-0000' tmp-smoke/config/config.toml; then
+            echo "错误：config.toml 里出现了 Key"
+            exit 1
+          fi
+          if grep -q 'sk-test-FAKE-0000' tmp-smoke/config/secrets.toml; then
+            echo "OK：Key 只在 secrets.toml 里"
+          else
+            echo "错误：secrets.toml 里没有 Key"
+            exit 1
+          fi
+          if grep -q '你好' tmp-smoke/data/usage.jsonl; then
+            echo "错误：用量记录里出现了消息内容"
+            exit 1
+          fi
+          echo "OK：用量记录里没有消息内容"
+
+          echo "== 7) 清空 =="
+          printf 'y\n' | "$BIN/featherbot" clear --all
+          "$BIN/featherbot" usage
+
+          echo "== 8) botd 日志 =="
+          cat tmp-smoke/botd.log
+          kill "$BOTD" "$FAKE" 2>/dev/null || true
+
   # 只在 main 上推送时运行：把最新的 FeatherTerminal .deb 传到 dev-latest 预发布，
   # 这样用户可以用 mengos-update-terminal 只下载约 200KB 的 deb，不用下 1.8G 的 ISO。
   publish-deb:
@@ -254,9 +426,15 @@ jobs:
             --output target/debian/feather-terminal_latest_amd64.deb
           cp target/debian/feather-terminal_latest_amd64.deb \
              "target/debian/feather-terminal_${VERSION}_amd64.deb"
+          # T18：模型网关的命令行 + 后台服务（featherbot / feather-botd）
+          cargo deb -p featherbot --deb-version "$VERSION" \
+            --output target/debian/featherbot_latest_amd64.deb
+          cp target/debian/featherbot_latest_amd64.deb \
+             "target/debian/featherbot_${VERSION}_amd64.deb"
           ls -l target/debian/*.deb
           echo "== deb 控制信息 =="
           dpkg-deb -I target/debian/feather-terminal_latest_amd64.deb | sed -n '1,14p'
+          dpkg-deb -I target/debian/featherbot_latest_amd64.deb | sed -n '1,14p'
       - name: 创建或更新 dev-latest 预发布
         env:
           GH_TOKEN: ${{ github.token }}
@@ -265,10 +443,12 @@ jobs:
         run: |
           gh release view dev-latest >/dev/null 2>&1 || \
             gh release create dev-latest --prerelease --title "dev-latest" \
-              --notes "自动构建，仅供开发验收：最新 FeatherTerminal .deb（用 mengos-update-terminal 安装）"
+              --notes "自动构建，仅供开发验收：最新 FeatherTerminal 与 FeatherBot .deb（用 mengos-update 安装）"
           gh release upload dev-latest \
             target/debian/feather-terminal_latest_amd64.deb \
             "target/debian/feather-terminal_0.0.1+${GITHUB_RUN_NUMBER}_amd64.deb" \
+            target/debian/featherbot_latest_amd64.deb \
+            "target/debian/featherbot_0.0.1+${GITHUB_RUN_NUMBER}_amd64.deb" \
             --clobber
           echo "== release 里的文件 =="
           gh release view dev-latest --json assets \
