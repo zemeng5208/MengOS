@@ -240,7 +240,12 @@ jobs:
       - name: 安装冒烟测试与打包需要的工具
         run: |
           apt-get update
-          apt-get install -y python3 systemd dpkg-dev
+          # open-vm-tools 是 featherbot deb 的依赖（mengos-mount-shared 需要 vmhgfs-fuse），
+          # 在这里装一遍同时也证明这个包名在 trixie 里是对的
+          apt-get install -y python3 systemd dpkg-dev open-vm-tools
+          # 容器里不让安装脚本真的去启动服务
+          printf '#!/bin/sh\nexit 101\n' > /usr/sbin/policy-rc.d
+          chmod +x /usr/sbin/policy-rc.d
       - name: 安装 cargo-deb
         run: cargo install cargo-deb --locked
       - name: 编译 release 版 feather-botd 与 featherbot
@@ -258,7 +263,7 @@ jobs:
           dpkg-deb -c target/debian/featherbot_latest_amd64.deb
       - name: 安装 deb 并检查用户服务
         run: |
-          dpkg -i --force-depends target/debian/featherbot_latest_amd64.deb
+          dpkg -i target/debian/featherbot_latest_amd64.deb
           dpkg-query -W -f='${Package} ${Version}\n' featherbot
           echo "== 安装后的文件 =="
           dpkg -L featherbot | sort

@@ -255,7 +255,7 @@ fn chat_end_to_end_writes_conversation_and_usage() {
     let error = client::call(
         paths,
         protocol::METHOD_SEND_MESSAGE,
-        json!({ "bot_id": bot_id, "text": "你好" }),
+        json!({ "bot_id": bot_id.clone(), "text": "你好" }),
     )
     .expect_err("网关未启用时不能聊天");
     assert_eq!(error.kind, "disabled");
@@ -394,7 +394,7 @@ fn protocol_errors_permissions_and_bot_management() {
     let renamed: protocol::BotResult = call(
         paths,
         protocol::METHOD_UPDATE_BOT,
-        json!({ "id": created.bot.id, "name": "翻译官二号", "enabled": false }),
+        json!({ "id": created.bot.id.clone(), "name": "翻译官二号", "enabled": false }),
     );
     assert_eq!(renamed.bot.name, "翻译官二号");
     assert!(!renamed.bot.enabled);
@@ -402,14 +402,14 @@ fn protocol_errors_permissions_and_bot_management() {
     let copied: protocol::BotResult = call(
         paths,
         protocol::METHOD_COPY_BOT,
-        json!({ "id": created.bot.id }),
+        json!({ "id": created.bot.id.clone() }),
     );
     assert_eq!(copied.bot.name, "翻译官二号 副本");
 
     let deleted: protocol::BotResult = call(
         paths,
         protocol::METHOD_DELETE_BOT,
-        json!({ "id": created.bot.id }),
+        json!({ "id": created.bot.id.clone() }),
     );
     assert_eq!(deleted.bot.id, created.bot.id);
 

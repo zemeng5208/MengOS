@@ -6,7 +6,7 @@
 
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
-use std::path::PathBuf;
+use std::path::Path;
 use std::time::Instant;
 
 use feather_gateway::{ChatMessage, GatewayConfig, Preset};
@@ -69,7 +69,7 @@ pub fn run(paths: Paths) -> Result<(), String> {
     Ok(())
 }
 
-fn set_socket_permissions(socket: &PathBuf) -> Result<(), String> {
+fn set_socket_permissions(socket: &Path) -> Result<(), String> {
     use std::os::unix::fs::PermissionsExt;
     let metadata =
         std::fs::metadata(socket).map_err(|error| format!("读取 socket 权限失败：{error}"))?;

@@ -29,41 +29,49 @@ pub struct UsageRow {
 
 /// 把原始记录聚合成若干行（按 Bot ID、名字、模型排序）。
 pub fn summarize(records: &[UsageRecord]) -> Vec<UsageRow> {
-    let mut grouped: BTreeMap<(String, String, String), (u64, u64, u64, u64, u64)> =
-        BTreeMap::new();
+    let mut grouped: BTreeMap<(String, String, String), Tally> = BTreeMap::new();
     for record in records {
         let key = (
             record.bot_id.clone(),
             record.bot_name.clone(),
             record.model.clone(),
         );
-        let entry = grouped.entry(key).or_insert((0, 0, 0, 0, 0));
-        entry.0 += 1;
+        let tally = grouped.entry(key).or_default();
+        tally.calls += 1;
         if record.outcome != "ok" {
-            entry.1 += 1;
+            tally.failures += 1;
         }
-        entry.2 += u64::from(record.prompt_tokens.unwrap_or(0));
-        entry.3 += u64::from(record.completion_tokens.unwrap_or(0));
-        entry.4 += record.latency_ms;
+        tally.prompt_tokens += u64::from(record.prompt_tokens.unwrap_or(0));
+        tally.completion_tokens += u64::from(record.completion_tokens.unwrap_or(0));
+        tally.latency_ms += record.latency_ms;
     }
 
     grouped
         .into_iter()
-        .map(
-            |((bot_id, bot_name, model), (calls, failures, prompt, completion, latency))| {
-                UsageRow {
-                    bot_id,
-                    bot_name,
-                    model,
-                    calls,
-                    failures,
-                    prompt_tokens: prompt,
-                    completion_tokens: completion,
-                    avg_latency_ms: if calls == 0 { 0 } else { latency / calls },
-                }
+        .map(|((bot_id, bot_name, model), tally)| UsageRow {
+            bot_id,
+            bot_name,
+            model,
+            calls: tally.calls,
+            failures: tally.failures,
+            prompt_tokens: tally.prompt_tokens,
+            completion_tokens: tally.completion_tokens,
+            avg_latency_ms: if tally.calls == 0 {
+                0
+            } else {
+                tally.latency_ms / tally.calls
             },
-        )
+        })
         .collect()
+}
+
+#[derive(Default)]
+struct Tally {
+    calls: u64,
+    failures: u64,
+    prompt_tokens: u64,
+    completion_tokens: u64,
+    latency_ms: u64,
 }
 
 /// 把汇总渲染成给人看的文本表格。
