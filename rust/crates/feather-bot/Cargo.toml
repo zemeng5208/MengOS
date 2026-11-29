@@ -1,0 +1,40 @@
+[package]
+name = "featherbot"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "MengOS 的模型网关后台服务（feather-botd）与命令行（featherbot）"
+
+[lib]
+name = "featherbot"
+path = "src/lib.rs"
+
+[[bin]]
+name = "feather-botd"
+path = "src/bin/feather-botd.rs"
+
+[[bin]]
+name = "featherbot"
+path = "src/bin/featherbot.rs"
+
+[dependencies]
+feather-gateway = { path = "../feather-gateway" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "1"
+# `featherbot key set` 的隐藏输入
+rpassword = "7"
+# Bot / 对话 / 请求 ID
+uuid = { version = "1", features = ["v4"] }
+
+[package.metadata.deb]
+maintainer = "zemeng5208"
+# vmhgfs-fuse 由 open-vm-tools 提供（mengos-mount-shared 需要它）
+depends = "$auto, open-vm-tools"
+maintainer-scripts = "debian"
+assets = [
+    ["target/release/feather-botd", "usr/bin/feather-botd", "755"],
+    ["target/release/featherbot", "usr/bin/featherbot", "755"],
+    ["assets/feather-botd.service", "usr/lib/systemd/user/feather-botd.service", "644"],
+    ["assets/mengos-mount-shared", "usr/bin/mengos-mount-shared", "755"],
+]

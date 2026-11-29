@@ -1,0 +1,12 @@
+#!/bin/sh
+# featherbot 卸载前：停掉当前会话的服务，并取消全局自启动。
+set -e
+
+if command -v systemctl >/dev/null 2>&1; then
+    systemctl --user stop feather-botd.service >/dev/null 2>&1 || true
+    systemctl --global disable feather-botd.service || true
+fi
+
+#DEBHELPER#
+
+exit 0

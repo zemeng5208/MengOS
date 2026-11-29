@@ -1,0 +1,13 @@
+#!/bin/sh
+# featherbot 安装后：让以后登录的用户默认启动 feather-botd。
+# 当前已登录的会话不受影响，用户需要手动执行一次：
+#   systemctl --user start feather-botd
+set -e
+
+if command -v systemctl >/dev/null 2>&1; then
+    systemctl --global enable feather-botd.service || true
+fi
+
+#DEBHELPER#
+
+exit 0
