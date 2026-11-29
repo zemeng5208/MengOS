@@ -116,7 +116,6 @@ fn save(paths: &Paths, file: &SecretsFile) -> io::Result<()> {
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
-    use std::path::PathBuf;
 
     const FAKE_KEY: &str = "sk-test-FAKE-0000";
 

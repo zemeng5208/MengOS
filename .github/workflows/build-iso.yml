@@ -35,10 +35,14 @@ jobs:
           ls -l target/debian/
       - name: 显示 deb 里的文件与依赖
         run: |
-          echo "== dpkg-deb -c（文件清单）=="
-          dpkg-deb -c target/debian/*.deb
-          echo "== dpkg-deb -I（控制信息）=="
-          dpkg-deb -I target/debian/*.deb
+          # T18 之后这个目录里有两个 deb（feather-terminal、featherbot），
+          # dpkg-deb 一次只认一个文件，所以逐个看
+          for deb in target/debian/*.deb; do
+            echo "== $deb：文件清单 =="
+            dpkg-deb -c "$deb"
+            echo "== $deb：控制信息 =="
+            dpkg-deb -I "$deb"
+          done
       - name: 上传 .deb
         uses: actions/upload-artifact@v4
         with:
