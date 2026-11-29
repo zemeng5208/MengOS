@@ -92,3 +92,15 @@
 | 2026-11-28 | CI 只用本地假服务验证模型调用：Rust 测试用 `std::net::TcpListener` 起假 HTTP 服务，gui-smoke 可用 python3 假服务；CI 永远不调真实模型、不放任何 Key，真实模型由用户在虚拟机里验证 | 第三批第零部分第 8 条；CI 里没有 Key，也不该产生外部调用费用 |
 | 2026-11-28 | 第三批只允许引入这些 crate：`serde`/`serde_json`、`toml`、`thiserror`、`ureq`（仅 rustls，禁 `native-tls`）、`rpassword`、`uuid`(v4)、`async-channel`；时间戳用 `SystemTime`，不引 `chrono` | 第三批第一部分第 1 条：控制依赖树、避免 OpenSSL |
 | 2026-11-28 | 视觉改造本批只用于新写的 FeatherBot 窗口（蓝紫 `#7B6CF6` + 暖桃 `#F4B89A`，CSS 单独一个文件）；桌面、面板、FeatherTerminal 外观本批不动，T23 只做可行性评估 | 第三批第一部分第 4 条 + `docs/design/VISUAL_BASELINE.md`：功能文档优先，未经批准不改外观 |
+| 2026-11-29 | deb 包名 `featherbot`，一个 crate 出 `feather-botd` 与 `featherbot` 两个程序；版本号与 feather-terminal 同一套规则（`0.0.1+<CI 运行号>`） | 任务书 T18 第 1、8 条；两个程序共用库代码，打成一个 deb 用户只需装一次 |
+| 2026-11-29 | socket 固定 `$XDG_RUNTIME_DIR/mengos/featherbot.sock`（权限 0600），协议是「一行一个 JSON」、版本号 1；`get_config` 只回 `{key_set, key_len}` | 任务书 T18 第 4 条；Key 原文只存在于 botd 进程内，命令行拿不到 |
+| 2026-11-29 | 在任务书要求的 15 个方法之外加了 `set_key`、`clear_key` | 任务书要求命令行「全部通过 socket 与 botd 通信」，若让命令行直接写 `secrets.toml` 就破了这条；也让「Key 只由 botd 管」更彻底 |
+| 2026-11-29 | 私聊对话 ID 固定 `private-<bot_id>` | T20 要加群聊，届时用 `group-<id>`；两类对话放同一目录靠前缀区分 |
+| 2026-11-29 | `usage.jsonl` 只写时间、Bot、对话、服务商、模型、token、耗时、成功或错误类型，不写消息内容 | 任务书 T18 第 2 条明确要求；CI 里用 `grep 你好 usage.jsonl` 实测确认没有消息内容 |
+| 2026-11-29 | 数据文件损坏时备份成 `<名字>.broken-<Unix 秒>`，再用默认值并在 stderr 打警告 | 任务书要求「备份为 `.broken-<时间>`」；用 Unix 秒避免引入 `chrono` |
+| 2026-11-29 | 本地时间显示用 `date +%z` 取一次偏移（`OnceLock` 缓存），不引 `chrono` | 第三批第一部分第 1 条只允许那几个 crate；`featherbot history`/`usage` 要按本地时间显示 |
+| 2026-11-29 | `featherbot enable` 确认文字里的主机名从 `base_url` 解析（含端口），解析不出来就原样显示地址 | 任务书要求「写明将把你输入的消息发送到 <主机名>」；不写死、不猜 |
+| 2026-11-29 | deb 依赖 `open-vm-tools`（CI 用 `dpkg -S /usr/bin/vmhgfs-fuse` 实测确认来源） | 任务书 T18 第 7 条要求「在 CI 中确认 vmhgfs-fuse 由哪个包提供，把这个包写入 deb 的依赖」 |
+| 2026-11-29 | postinst 里用 `systemctl --global enable feather-botd.service`（对以后登录的用户生效），当前已登录的会话要用户手动 `systemctl --user start feather-botd` | 任务书 T18 第 5 条原话；这条命令也写进了验收清单 A1 |
+| 2026-11-29 | `bot-smoke` 用真实默认目录（不设 `MENGOS_FEATHERBOT_*`），最后一步才 grep 假 Key | 只有走默认目录，第一部分第 2 条第 5 点那条 `grep ~/.local/share/mengos ~/.cache` 才真的证明「Key 不进数据目录和缓存」 |
+| 2026-11-29 | 集成测试用环境变量把 socket/配置/数据指到临时目录 | 不污染 CI 的 HOME，也不和 `bot-smoke` 的真实目录互相干扰 |

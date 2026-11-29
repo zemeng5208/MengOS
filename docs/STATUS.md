@@ -19,6 +19,8 @@
 | T14 侧栏：文件更改（Git Diff） | 已完成（等待验收） | 2026-11-26 | 83f6488（squash 合并，PR #14） | ① 后台跑 `git -C <当前目录> rev-parse --show-toplevel` 判断仓库：不是仓库显示任务书原话「当前目录不是 Git 仓库，无法显示文件更改。（非 Git 文件需要基线快照才能对比，本功能暂不支持）」，没有 git 显示「未安装 git」；② 文件列表来自 `git status --porcelain=v1 -z`，`gtk::ListBox` 每行显示 `XY` 标记 + 路径（重命名显示「新 ← 旧」），顶部显示「N 个文件有更改」/「没有更改」；③ 单击文件后台跑 `git diff --no-color --no-ext-diff -- <路径>` 与加 `--cached` 的同一条命令，两段分别标「已暂存（git diff --cached）」「未暂存（git diff）」；未跟踪文件显示「新文件（未跟踪）」+ 内容（最多 200KB，全部按新增行）；④ `gtk::TextView` + `TextTag` 着色：`+` 绿底、`-` 红底、`@@` 蓝灰加粗、`diff --git`/`index`/`---`/`+++`/`\ No newline` 灰色，等宽只读；⑤ 超过 5000 行只显示前 5000 行并提示「已截断：只显示前 5000 行」；⑥ 页面可见时（`is_mapped()`）每 3 秒自动刷新列表，被 Stack 切走就不刷新；「刷新」按钮立即刷新；⑦ `changes/model.rs` 11 个纯函数单元测试（样例在 `tests/fixtures/`：空格文件名、中文文件名、重命名、删除、`MM`/`UU` 混合、空输入、diff 行分类、`+++`/`---` 不算增删、截断、未跟踪预览、多字节字符边界）；⑧ CI 实测：`7 passed` + `31 passed`（20 旧 + 11 新），clippy/格式通过；⑨ `shot-changes.png` 显示「文件更改 / 当前目录：/tmp/gitdemo / 2 个文件有更改 / M a.txt / ?? b.txt」，`shot-changes-diff.png` 显示 `== 未暂存（git diff） ==` 段：灰色 `diff --git`、`index`、`---`、`+++`，蓝灰加粗 `@@ -1,2 +1,2 @@`，` 第一行` 普通色，`+第二行` 绿色背景；main run#48 三个 job 全 success，`feather-terminal_0.0.1+48_amd64.deb` 380,752 字节 |
 | T15 侧栏：网络连接 | 已完成（等待验收） | 2026-11-28 | dd4daf2（squash 合并，PR #15） | ① 进程树：从当前标签 shell 的 PID 出发，把所有 `/proc/<pid>/stat` 拼成一张表，用「最后一个 `)` 之后的第二个字段」取父进程号（进程名里带空格/括号也不会切错），BFS 出整棵树；② 连接：读每个进程 `/proc/<pid>/fd/` 里 `socket:[inode]` 链接，再到 `/proc/net/{tcp,tcp6,udp,udp6}` 按 inode 匹配；③ 解析全是自己写的纯函数（不引额外 crate）：十六进制小端 IPv4（`0100007F`→`127.0.0.1`）、IPv6（每 8 位一个 32 位小端字，`::1`、`::ffff:127.0.0.1` 都对）、端口（大端，`1F40`→8000）、TCP 状态码（`0A`→`LISTEN`、`01`→`ESTABLISHED` 等 12 种，UDP 的 `07` 显示成 `UDP`）；④ 显示：每行 `进程名(PID) 协议 远端地址:端口 状态`，顶部「当前程序 → 本机网络 → 远端地址」，监听中的端口单独分组「监听中的端口」，无连接显示「暂无网络连接」，底部固定说明「数据来源：本机连接表（/proc/net）。仅表示本机存在该连接，不代表对方已收到数据。」；⑤ 页面可见时（`is_mapped()`）每 2 秒后台刷新，切标签按新 PID 立即刷新，读不到的进程跳过、不用 root/sudo；⑥ 12 个单元测试（样例在 `tests/fixtures/proc-net-tcp.txt`、`proc-net-tcp6.txt`、`proc-net-udp.txt`、`proc-stat.txt`）；⑦ CI 实测：`7 passed` + `44 passed`（20 旧 + 11 文件更改 + 12 网络 + 1 collector），clippy/格式通过；⑧ `shot-network.png` 显示「网络连接 / 当前目录：/tmp/gitdemo / 2 个连接 · 1 个监听端口 · 3 个进程 / 监听中的端口：python3(4296) TCP 监听 0.0.0.0:8765 LISTEN / 连接：python3(4296) TCP 127.0.0.1:52588 ESTABLISHED、python3(4301) TCP 127.0.0.1:8765 ESTABLISHED」；main run#57 三个 job 全 success，`feather-terminal_0.0.1+57_amd64.deb` 409,280 字节 |
 | T16 侧栏：个人资料 + 第二批收尾 | 已完成（等待验收） | 2026-11-28 | dc78b4e（squash 合并，PR #16） | ① 个人资料页全部读本机真实数据、读不到写「未知」：用户名/UID/所属组来自 `/proc/self/status` + `/etc/passwd` + `/etc/group`，主机名 `/proc/sys/kernel/hostname`，系统版本 `/etc/os-release` 的 `PRETTY_NAME`，内核版本 `/proc/sys/kernel/osrelease`，当前 shell 环境变量 `SHELL`，终端版本编译期注入，本次开机 `/proc/uptime`；② 常用命令 Top 10：读 `~/.zsh_history`（或 `$HISTFILE`），去掉 zsh 扩展历史前缀 `: 时间:耗时;`，**只取每行第一个单词**，跳过空行和注释行，按次数排序、并列按字典序；页面写明任务书原话「只统计命令名称，不显示参数。数据只在本机读取，不上传。」，文件不存在显示「暂无历史记录」；③ AI 使用统计一栏写「未关联（FeatherBot 尚未实现）」；④ 解析逻辑全是纯函数（`strip_history_prefix`、`command_name`、`top_commands`、`parse_uptime`、`format_uptime`、`parse_os_release`、`parse_self_status`、`username_for_uid`、`group_names`），样例放 `tests/fixtures/`（`zsh-history.txt`、`proc-uptime.txt`、`os-release.txt`、`proc-self-status.txt`、`passwd.txt`、`group.txt`），8 个单元测试 + 1 个 collector 测试；⑤ 所有读取都在后台线程，界面不阻塞，「刷新」按钮重读；⑥ CI 实测 `7 passed` + `53 passed`（20 旧 + 11 文件更改 + 12 网络 + 1 collector + 9 个人资料），clippy/格式通过；⑦ `shot-profile.png` 显示「个人资料 / 当前目录：/tmp/gitdemo / 用户名 root / UID 0 / 所属组 root / 主机名 be83e0438101 / 系统版本 Debian GNU/Linux 13 (trixie) / 内核版本 7.0.1-1020-azure / 当前 shell 未知 / 终端版本 0.0.1+59 / 本次开机 2 分 28 秒 / 常用命令 Top 10 + 说明 + 暂无历史记录 / AI 使用统计：未关联（FeatherBot 尚未实现）」（CI 容器里没有 `SHELL` 环境变量、也没有 `~/.zsh_history`，所以如实显示「未知」「暂无历史记录」，不是编造）；⑧ 收尾：`README.md` 重写（当前状态、如何下载 ISO、`mengos-update-terminal` 用法、8 个快捷键、侧栏 6 页状态表），新增 `docs/USER_GUIDE_ZH.md`（逐页用法 + 数据来源 + 隐私说明 + 尚未实现的页面）；⑨ main run#60 三个 job 全 success，`feather-terminal_0.0.1+60_amd64.deb` 427,732 字节；⑩ 手动触发 ISO 构建 `build-iso` run#53（46131843562，commit `dc78b4e`）两个 job 全 success，产物 `MengOS-0.0.1-dev.53-amd64.iso`（日志原文 `-rw-r--r-- 1 root root 1.8G ... MengOS-0.0.1-dev.53-amd64.iso`，artifact 压缩包 1,908,908,936 字节），SHA256 `9b8cc4a7e9994b250f2f2bff2a4f2a39cf65c4225a3978f01670aa45f3cdb5ec` |
+| T17 设计资料入库 + feather-gateway | 已完成（等待验收） | 2026-11-29 | ab74ddd（squash 合并，PR #17） | ① 设计资料入库：`docs/design/VISUAL_BASELINE.md`、`docs/design/visual-reference.jpg`、`docs/TASKBOOK.md` 补第三批任务卡、`docs/DECISIONS.md` 补第三批决定；② 新 crate `feather-gateway`（`ureq 3.5.2` 只用 rustls，加 `serde`/`serde_json`/`thiserror`）：4 个预设（DeepSeek 默认 / 阿里云百炼兼容模式 / 本地 Ollama / 自定义）、`GatewayConfig`、`chat()` 整段返回、错误分类（`Disabled`/`MissingKey`/`NotConfigured`/`Auth`/`RateLimited`/`Server`/`Timeout`/`Network`/`BadResponse`）、`Secret` 手写 `Debug`/`Display` 只输出 `<redacted>`、`redact()`/`truncate_detail()`；③ 17 个集成测试（`std::net::TcpListener` 起假服务，覆盖未启用/缺 Key/401/429/5xx/超时/结构不对）；④ CI 实测 `cargo tree -i openssl-sys` 原文 `error: package ID specification 'openssl-sys' did not match any packages`（exit 101），随后脚本打印「OK：依赖树里没有 openssl-sys，也没有任何 openssl 包」；测试 `7 passed` + `17 passed` + `53 passed`；⑤ 顺手把 `mengos-update`（一条命令装 feather-terminal + featherbot 两个 deb）放进 feather-terminal 的 deb；run 46145745529 全绿 |
+| T18 feather-botd + featherbot 命令行 + 打包 | 已完成（等待验收） | 2026-11-29 | cb0cb30（squash 合并，PR #19） | ① 新 crate `feather-bot` 出两个程序：`feather-botd`（用户级 systemd 服务，Unix socket 上的 JSONL 协议 v1，每连接一线程，模型调用阻塞在该线程）与 `featherbot`（命令行，只通过 socket 通信；连不上时提示 `feather-botd 未运行，请执行：systemctl --user start feather-botd`）；② 数据位置：`~/.config/mengos/featherbot/{config.toml,secrets.toml}`、`~/.local/share/mengos/featherbot/{bots.json,conversations/<对话ID>.jsonl,usage.jsonl}`，文件 0600 / 目录 0700；坏文件备份成 `.broken-<Unix 秒>` 后用默认值并在 stderr 警告，不崩溃；③ 任务书要求的 15 个方法全部实现，另加 `set_key`/`clear_key` 让命令行完全不碰数据文件；`get_config` 只返回 `{key_set, key_len}`；④ 命令行：`status`、`config preset|model|base-url`、`enable`（打印「将把你输入的消息发送到 <主机名>，是否继续？[y/N]」，输入 y 才启用）、`disable`、`key set`（隐藏输入）/ `key import <文件>`（读第一行，成功后提示删除原文件）/ `key clear`、`bots`、`chat "<消息>" [--bot <名字>]`（最后打印 `tokens: 输入 X / 输出 Y`，未返回时「供应商未返回」+ 耗时）、`history`、`clear [--bot|--all]`、`usage`；⑤ `docs/FEATHERBOT_PROTOCOL.md` 写清协议与每个方法的请求/响应示例；⑥ deb `featherbot_0.0.1+61_amd64.deb`（1,323,880 字节）：`/usr/bin/feather-botd` 3,310,960、`/usr/bin/featherbot` 817,336、`/usr/bin/mengos-mount-shared` 852、`/usr/lib/systemd/user/feather-botd.service` 502，含 `postinst`/`prerm`，`Depends: libc6 (>= 2.34), libc6 (>= 2.39), open-vm-tools`；CI 实测 `dpkg -S /usr/bin/vmhgfs-fuse` → `open-vm-tools: /usr/bin/vmhgfs-fuse`，装完存在软链 `/etc/systemd/user/default.target.wants/feather-botd.service`；⑦ 测试 35 个单元 + 3 个集成（集成测试用环境变量把 socket/配置/数据指到临时目录，`TcpListener` 起假模型服务跑完整 `send_message`，检查回复、JSONL、usage、0600、假 Key 不在数据目录）；⑧ 新增 `bot-smoke` job：打包并安装 deb → 假模型服务（固定回复「这是来自测试服务的回复」）→ 起 botd → 配置/Key/启用/聊天/历史/用量/清空，日志原文有 `这是来自测试服务的回复`、`tokens: 输入 7 / 输出 3`、`"stream":false`、五个数据文件都是 `600`；最后一步 `grep -r "sk-test-FAKE-0000" ~/.local/share/mengos ~/.cache` 无任何输出；⑨ main run#69 三个 job 全 success，`dev-latest` 里 `featherbot_latest_amd64.deb` 1,323,808 字节；ISO run#62 全 success，`MengOS-0.0.1-dev.62-amd64.iso` 1.8G，SHA256 `b56161909321a56bc409f3086b1cb6020d98f4c7717d2278dce04dde142f9a05`，chroot 里两个 deb 都装上了（`Unpacking feather-terminal (0.0.1+62)`、`Unpacking featherbot (0.0.1+62)`） |
 
 ## 验收修复记录（2026-11-19，用户实测 dev.14 后提出）
 
@@ -34,9 +36,14 @@
 
 ## 当前任务
 
-第二批任务进行中：**T11、T12、T13、T14、T15 已完成并合并**（`6930f93`、`b0120c7`、`127235d`、`83f6488`、`dd4daf2`），等待验收（按用户要求，全部验收集中到最后一起做）。用户可以用 `mengos-update-terminal` 把 .deb 更新到 `0.0.1+57`（约 409KB，不用下 ISO），再按任务书 T11 的 A0–A7、T12 的 A0–A6、T13 的 A0–A8、T14 的 A0–A7、T15 的 A0–A6 逐条检查。
+第三批第一段（**T17 → T18**）已完成并合并，**现在停下等用户验收 T18**（第二批 T3–T16 的验收按用户要求仍然集中到最后一起做）：
 
-第二批任务 **T11–T16 已全部完成并合并**（`6930f93`、`b0120c7`、`127235d`、`83f6488`、`dd4daf2`、`dc78b4e`），带全部新功能的 ISO 已构建成功：`MengOS-0.0.1-dev.53-amd64.iso`（1.8G，SHA256 `9b8cc4a7e9994b250f2f2bff2a4f2a39cf65c4225a3978f01670aa45f3cdb5ec`），等用户集中验收。
+- T17 设计资料入库 + `feather-gateway` 模型接口库：`ab74ddd`
+- T18 `feather-botd` 后台服务 + `featherbot` 命令行 + 打包：`cb0cb30`
+
+T18 的验收方式：**只需更新 deb**——在 MengOS 里先跑 `mengos-update-terminal`（把终端换到带 `mengos-update` 的版本），再跑 `mengos-update`（同时装 feather-terminal 与 featherbot），然后按任务书 T18 的 A0–A11 逐条检查。A6/A7 需要用你自己的真实 Key（DeepSeek 或阿里云百炼），Key 只保存在 `~/.config/mengos/featherbot/secrets.toml`（0600），不进日志、不进仓库、不进汇报。
+
+带 FeatherBot 的 ISO（如果更想重装）：`MengOS-0.0.1-dev.62-amd64.iso`（1.8G，SHA256 `b56161909321a56bc409f3086b1cb6020d98f4c7717d2278dce04dde142f9a05`，build-iso run#62）。
 
 ## 遇到的问题
 
@@ -77,19 +84,29 @@
 - T15 失败 4 次：①clippy `-D warnings` 报 `is_listening` / `parse_proc_stat_table` 从未使用（只在测试里用）——改成真正在 collector 里用：`Connection.listening` 由 `NetEntry::is_listening()` 算出，进程树改成「把所有 /proc/<pid>/stat 拼成一张表」再交给 `parse_proc_stat_table`；②`error[E0382]: borrow of partially moved value: entry`——`entry.remote` 被 move 后又调 `entry.is_listening()`，改成先算 `let listening = ...`；③3 个单元测试挂了，是我算错了十六进制：`0x1F90` 是 8080、`0x1F40` 才是 8000，改了样例和断言（顺手保留 `1F90`→8080 这条断言）；④gui-smoke 第一次截图里只有监听端口、没有已建立连接：CI 脚本里 `python3 -c "...('127.0.0.1',8765)..."` 的单引号被外层 `bash -euc '...'` 吃掉了，客户端报 SyntaxError——改成把客户端写成 `/tmp/netclient.py`（heredoc 在 `bash -euc` 外面），脚本里只 `xdotool type "python3 /tmp/netclient.py &"`。
 - T15 期间还调了两次列宽：一开始 `python3(4…`、`127.0.0…`、`ESTABL…` 都被省略号截断（`set_width_chars` 同时决定最小宽度和自然宽度），改成进程 13 字符、地址 15 字符、状态不设宽度 + `caption` 小字号、行间距 2、页面左右边距 4，四列才都完整显示。
 - T16 失败 1 次：`sidebar::profile::model::tests::self_status_gives_uid_gid_and_groups` 挂掉——`tests/fixtures/proc-self-status.txt` 被我写成了**一整行**（PowerShell 里 `-join "`n"` 的换行没生效，条目之间变成了空格），`split_once(':')` 只能拿到第一条。改成用 `[char]10` 拼换行、并核对字节数（145 字节 / 8 个 `0A`）后通过。
+- T17 第一次 CI 失败：`error: fields key and note are never read`——测试里构造了结构体却只断言了其中一个字段。clippy 对 `--all-targets`（含测试代码）也开 `-D warnings`，补上 `assert_eq!(holder.note, …)` 后通过。
+- T18 一共失败 3 次，全部按 CI 原文修，没有猜：①clippy 报 5 个：`unused import: std::path::Path`、`print_literal`（表头把字面量当参数传）、`unnecessary use of clone to create a slice from a reference`（`&[bot.clone()]` 改成 `std::slice::from_ref(&bot)`）、`type_complexity`（五元组改成 `Tally` 结构体）、`manual_checked_div`（`if calls == 0 { 0 } else { a / b }` 改成 `checked_div`）；②第二次仍报 `unused import: std::path::PathBuf`（在测试模块里）；③`build-deb` 报 `dpkg-deb: error: --contents takes exactly one argument`——T18 之后 `target/debian/` 里有两个 deb，`dpkg-deb -c *.deb` 通配出两个参数，改成 for 循环逐个打印。
+- T18 的 `bot-smoke` 第一次就绿了，但当时用 `MENGOS_FEATHERBOT_*` 把目录指到 `tmp-smoke/`；任务书第一部分第 2 条第 5 点要求对**真实默认目录** `~/.local/share/mengos`、`~/.cache` 做 grep，所以改成不设环境变量走默认目录（日志里路径是 `/github/home/.local/share/mengos/...`），并把那条 grep 放到最后一步。
+- 想在本地提前跑 clippy：本机只有 `x86_64-pc-windows-msvc`，`rustup target add x86_64-unknown-linux-gnu` 第一次报 `error opening file for download: cleaning up cached downloads: 系统找不到指定的文件`（运行环境不允许写 `C:\Users\24035\.rustup`），放开权限后装上了；但 `cargo clippy --target x86_64-unknown-linux-gnu` 卡在 `ring` 的构建脚本（`failed to find tool "x86_64-linux-gnu-gcc"`），Windows 上没有 Linux 交叉 C 编译器。WSL 也不可用（`Wsl/E_ACCESSDENIED`）。结论：本机仍然只能 `cargo fmt`，编译/测试只能靠 CI。
+- `gh pr merge` 之前发现 `rust/Cargo.lock` 被本地 `cargo clippy` 改写了（`Locking 101 packages to latest compatible versions`），已用 `git checkout -- rust/Cargo.lock` 还原，没有提交进仓库。
+- 分支名按任务书改成 `task/T18-botd`：GitHub 不允许改 PR 的 head 分支，所以关掉 PR #18，从新分支开 PR #19（代码内容完全相同）。
+- 任务书要求 T18 的提交信息是 `feat(bot): feather-botd service and featherbot CLI`，用 `gh pr merge --squash --subject "…"` 让 main 上的 squash 提交标题与要求完全一致。
 
 ## 下一步要执行的命令
 
-第二批（T11–T16）已全部完成并合并。给任务书作者写第三批任务卡的交接说明在 `docs/HANDOFF_BATCH3.md`。验收按用户要求**集中到最后一起做**：
+第三批第一段（T17、T18）已全部完成并合并。**现在等用户验收 T18**：用户回复「T18 通过」之后才开始第二段（T19 → T20 → T21）。
 
-1. 在 MengOS 里更新终端（不用重下 ISO）：跑 `mengos-update-terminal`，拿到 `0.0.1+60`
-2. 或者装最新 ISO：Actions → `build-iso` 最新一次成功运行 → Artifacts → `mengos-iso`
-3. 按任务书 T11 的 A0–A7、T12 的 A0–A6、T13 的 A0–A8、T14 的 A0–A7、T15 的 A0–A6、T16 的 A0–A5 逐条检查
+1. 在 MengOS 里更新（不用重下 ISO）：先 `mengos-update-terminal`，再 `mengos-update`，应看到 feather-terminal 与 featherbot 两个包的版本
+2. 对当前已登录的会话手动启动一次后台服务：`systemctl --user start feather-botd`
+3. 按任务书 T18 的 A0–A11 逐条检查（A6/A7 需要你自己的真实 Key；**Key 不要发给任何人**）
 
 ```powershell
-# 在 MengOS 里把 FeatherTerminal 更新到最新（不用下 ISO）
+# 在 MengOS 里更新（不用下 ISO），然后启动后台服务并看状态
 mengos-update-terminal
+mengos-update
+systemctl --user start feather-botd
+featherbot status
 
-# 本地：看 T16 的 CI 截图证据
-gh run download 46131229454 --repo zemeng5208/MengOS --name gui-smoke --dir D:\MengOS\tmp\gui-smoke-t16
+# 本地：取 T18 的 bot-smoke 日志（里面有两段任务书要求的文字）
+gh api repos/zemeng5208/MengOS/actions/jobs/141347129226/logs > D:\MengOS\tmp\ci\t18-bot-smoke-final.log
 ```
