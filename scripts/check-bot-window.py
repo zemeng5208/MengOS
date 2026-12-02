@@ -1,4 +1,4 @@
-"""T19 A6：在同一 FeatherBot 窗口定位输入框，并核对发送前后的可见状态。"""
+"""通过同一 FeatherBot 窗口发送消息，核对私聊和公共群聊的可见状态。"""
 
 import subprocess
 import sys
@@ -23,7 +23,22 @@ def descendants(node):
         yield from descendants(child)
 
 
-def check_window(window, window_id, disabled):
+def click(widget, window_id):
+    box = widget.get_extents(Atspi.CoordType.WINDOW)
+    x, y = box.x + box.width // 2, box.y + box.height // 2
+    subprocess.run(
+        ["xdotool", "mousemove", "--window", window_id, str(x), str(y), "click", "1"],
+        check=True,
+    )
+
+
+def fill(editor, window_id, text):
+    click(editor, window_id)
+    editor.set_text_contents(text)
+    return Atspi.Text.get_text(editor, 0, -1) == text
+
+
+def check_window(window, window_id, stage):
     widgets = [
         node for node in descendants(window)
         if node.get_state_set().contains(Atspi.StateType.SHOWING)
@@ -41,24 +56,39 @@ def check_window(window, window_id, disabled):
         w is not None and w.get_state_set().contains(Atspi.StateType.SENSITIVE)
         for w in (editor, send)
     )
-    expected_labels = {"助手", "你好", "这是来自测试服务的回复", "共享 GUI 工作区"}
-    if not controls_ready or not expected_labels <= labels:
+    if stage in ("group-first", "group-complete"):
+        if not {"大家好", "A机器人", "我是A"} <= labels:
+            return False
+        if not any("fake-a-served" in label for label in labels):
+            return False
+        if stage == "group-first":
+            return "我是B" not in labels
+        return {"B机器人", "我是B"} <= labels and any(
+            "fake-b-served" in label for label in labels
+        )
+    if not controls_ready:
         return False
-    if disabled:
+    if stage == "open-group":
+        button = next(
+            (w for w in widgets if w.get_role() == Atspi.Role.PUSH_BUTTON and w.get_name() == "公共群聊"),
+            None,
+        )
+        if button is None:
+            return False
+        click(button, window_id)
+        return True
+    if stage == "group-input":
+        if "公共群聊" not in labels or "模型网关未启用" in labels:
+            return False
+        return fill(editor, window_id, "大家好")
+    if not {"助手", "你好", "这是来自测试服务的回复", "共享 GUI 工作区"} <= labels:
+        return False
+    if stage == "disabled":
         has_error = any(label.startswith("网关未启用：模型网关未启用") for label in labels)
         return {"模型网关未启用", "停用后验证"} <= labels and has_error
     if "模型网关未启用" in labels:
         return False
-    # 发送中 GTK 曾禁用输入框；用窗口内的实际位置把焦点还给它。
-    box = editor.get_extents(Atspi.CoordType.WINDOW)
-    x, y = box.x + box.width // 2, box.y + box.height // 2
-    subprocess.run(
-        ["xdotool", "mousemove", "--window", window_id, str(x), str(y), "click", "1"],
-        check=True,
-    )
-    # 用 GTK 的可编辑文本接口填入第二条消息，确认文字就绪再让 CI 按 Ctrl+Enter。
-    editor.set_text_contents("停用后验证")
-    return Atspi.Text.get_text(editor, 0, -1) == "停用后验证"
+    return fill(editor, window_id, "停用后验证")
 
 
 def main():
@@ -73,7 +103,7 @@ def main():
             if app.get_process_id() != int(pid):
                 continue
             for window in children(app):
-                if check_window(window, window_id, stage == "disabled"):
+                if check_window(window, window_id, stage):
                     print(f"OK：FeatherBot {stage} 窗口状态符合预期")
                     return
         time.sleep(0.2)

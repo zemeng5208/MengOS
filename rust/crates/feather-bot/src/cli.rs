@@ -3,6 +3,7 @@
 //! 所有命令都**只通过 socket** 和 `feather-botd` 通信，自己不读写数据文件。
 
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
@@ -31,7 +32,10 @@ featherbot —— MengOS 的模型网关命令行
   featherbot bots                            列出所有 Bot
   featherbot chat \"<消息>\" [--bot <名字>]     给 Bot 发消息并打印回复
   featherbot history [--bot <名字>]          看对话记录
+  featherbot group \"<消息>\"                   发到公共群聊，依次显示本轮 Bot 回复
+  featherbot group-history                    看公共群聊记录
   featherbot clear [--bot <名字>]            清空某个 Bot 的对话
+  featherbot clear --group                   清空公共群聊
   featherbot clear --all                     清空全部对话和用量记录
   featherbot usage                           按 Bot 和模型看调用次数、token、平均耗时
 
@@ -78,6 +82,12 @@ pub enum Command {
         /// 指定 Bot
         bot: Option<String>,
     },
+    /// 发到公共群聊并等待本轮回复
+    Group(String),
+    /// 查看公共群聊记录
+    GroupHistory,
+    /// 只清空公共群聊
+    ClearGroup,
     /// 清空
     Clear {
         /// 指定 Bot
@@ -104,6 +114,7 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
         "disable" => expect_no_arguments(iter, Command::Disable),
         "bots" => expect_no_arguments(iter, Command::Bots),
         "usage" => expect_no_arguments(iter, Command::Usage),
+        "group-history" => expect_no_arguments(iter, Command::GroupHistory),
         "config" => {
             let field = iter.next().ok_or_else(|| {
                 "用法：featherbot config <preset|model|base-url> <值>".to_string()
@@ -165,7 +176,21 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
             }
             Ok(Command::History { bot })
         }
+        "group" => {
+            let (positional, bot, all) = parse_flags(iter)?;
+            let text = positional.join(" ");
+            if text.trim().is_empty() || bot.is_some() || all {
+                return Err("用法：featherbot group \"<消息>\"（可在消息里 @Bot）".to_string());
+            }
+            Ok(Command::Group(text))
+        }
         "clear" => {
+            if iter.as_slice().iter().any(|arg| arg == "--group") {
+                if iter.len() == 1 {
+                    return Ok(Command::ClearGroup);
+                }
+                return Err("--group 只能单独用于 clear".to_string());
+            }
             let (positional, bot, all) = parse_flags(iter)?;
             if !positional.is_empty() {
                 return Err("clear 只接受 --bot <名字> 或 --all".to_string());
@@ -242,6 +267,9 @@ pub fn run(command: Command, paths: &Paths) -> i32 {
         Command::Bots => print_bots(paths),
         Command::Chat { text, bot } => chat(paths, &text, bot.as_deref()),
         Command::History { bot } => history(paths, bot.as_deref()),
+        Command::Group(text) => group(paths, &text),
+        Command::GroupHistory => group_history(paths),
+        Command::ClearGroup => clear_group(paths),
         Command::Clear { bot, all } => clear(paths, bot.as_deref(), all),
         Command::Usage => print_usage(paths),
     };
@@ -519,9 +547,101 @@ fn history(paths: &Paths, bot_name: Option<&str>) -> Result<(), ClientError> {
     Ok(())
 }
 
+fn group_events(
+    paths: &Paths,
+    after_id: Option<&str>,
+) -> Result<protocol::GroupEventsResult, ClientError> {
+    request(
+        paths,
+        protocol::METHOD_GET_GROUP_EVENTS,
+        json!({ "after_id": after_id }),
+    )
+}
+
+fn print_group_event(event: &protocol::GroupEvent) {
+    let label = if event.message.role == "error" {
+        "（错误）"
+    } else {
+        ""
+    };
+    println!("{}{label}：{}", event.speaker, event.message.content);
+}
+
+fn group(paths: &Paths, text: &str) -> Result<(), ClientError> {
+    let turn: protocol::SendGroupResult = request(
+        paths,
+        protocol::METHOD_SEND_GROUP_MESSAGE,
+        json!({ "text": text }),
+    )?;
+    let mut remaining = turn.recipients.len();
+    if remaining == 0 {
+        println!("本轮没有匹配的已启用 Bot。");
+        return Ok(());
+    }
+    let mut cursor = turn.user_event_id;
+    let mut last_reply = Instant::now();
+    loop {
+        let batch = group_events(paths, Some(&cursor))?;
+        if batch.reset {
+            return Err(ClientError {
+                kind: "cleared".to_string(),
+                message: "公共群聊记录已重置，本轮等待已结束。".to_string(),
+            });
+        }
+        for event in batch.events {
+            if event.turn_id == turn.turn_id
+                && matches!(event.message.role.as_str(), "assistant" | "error")
+            {
+                print_group_event(&event);
+                remaining = remaining.saturating_sub(1);
+                last_reply = Instant::now();
+            }
+            cursor = event.id;
+        }
+        if batch.active_turn.as_deref() != Some(turn.turn_id.as_str()) {
+            if remaining == 0 {
+                return Ok(());
+            }
+            return Err(ClientError {
+                kind: "interrupted".to_string(),
+                message: format!("本轮群聊已中断，还有 {remaining} 个 Bot 未返回结果。"),
+            });
+        }
+        // 网关可配置的单次调用上限为 600 秒，另留时间给落盘和轮询。
+        if last_reply.elapsed() >= Duration::from_secs(630) {
+            return Err(ClientError {
+                kind: "timeout".to_string(),
+                message: "等待群聊回复超时，可用 featherbot group-history 查看进度。".to_string(),
+            });
+        }
+        std::thread::sleep(Duration::from_secs(1));
+    }
+}
+
+fn group_history(paths: &Paths) -> Result<(), ClientError> {
+    let batch = group_events(paths, None)?;
+    if batch.events.is_empty() {
+        println!("{}", text::NO_HISTORY);
+    }
+    for event in batch.events {
+        print_group_event(&event);
+    }
+    Ok(())
+}
+
+fn clear_group(paths: &Paths) -> Result<(), ClientError> {
+    let result: protocol::ClearConversationResult = request(
+        paths,
+        protocol::METHOD_CLEAR_CONVERSATION,
+        json!({ "conversation_id": protocol::GROUP_CONVERSATION_ID }),
+    )?;
+    println!("已清空公共群聊的 {} 条消息。", result.removed);
+    Ok(())
+}
+
 fn clear(paths: &Paths, bot_name: Option<&str>, all: bool) -> Result<(), ClientError> {
     if all {
-        println!("将清空所有 Bot 的私聊记录和用量记录，是否继续？[y/N]");
+        println!("将清空所有私聊、公共群聊和用量记录，是否继续？[y/N]");
         let answer = read_line()?;
         if !confirmed(&answer) {
             println!("已取消。");
@@ -663,5 +783,25 @@ mod tests {
         assert!(!confirmed("n"));
         assert!(!confirmed(""));
         assert!(!confirmed("好的"));
+    }
+
+    #[test]
+    fn group_commands_keep_public_and_private_targets_separate() {
+        assert_eq!(
+            parse(&args(&["group", "@翻译官", "你好"])),
+            Ok(Command::Group("@翻译官 你好".to_string()))
+        );
+        assert_eq!(parse(&args(&["group-history"])), Ok(Command::GroupHistory));
+        assert_eq!(parse(&args(&["clear", "--group"])), Ok(Command::ClearGroup));
+        for invalid in [
+            vec!["group", " "],
+            vec!["group", "你好", "--bot", "助手"],
+            vec!["group-history", "--bot", "助手"],
+            vec!["clear", "--all", "--group"],
+            vec!["clear", "--group", "--bot", "助手"],
+            vec!["clear", "多余参数", "--group"],
+        ] {
+            assert!(parse(&args(&invalid)).is_err(), "{invalid:?}");
+        }
     }
 }

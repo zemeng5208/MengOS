@@ -1,4 +1,4 @@
-//! FeatherBot 主窗口：左栏 Bot 列表、中间私聊、右栏「共享 GUI 工作区」占位。
+//! FeatherBot 主窗口：左栏会话列表、中间私聊或公共群聊、右栏「共享 GUI 工作区」占位。
 //!
 //! 规则（任务书 T19）：
 //! - 只通过 socket 和 `feather-botd` 通信；**所有** socket 请求都在后台线程里跑，
@@ -6,7 +6,10 @@
 //! - 颜色只写在 `assets/featherbot.css` 里；
 //! - 右栏是明确的「尚未实现」，不放任何假画面。
 
+mod group;
+
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::mpsc;
 
@@ -16,7 +19,7 @@ use gtk::prelude::*;
 
 use feather_gateway::PRESETS;
 use featherbot::paths::Paths;
-use featherbot::protocol::{ConfigResult, SendResult, StatusResult};
+use featherbot::protocol::{ConfigResult, SendGroupResult, SendResult, StatusResult};
 use featherbot::storage::{Bot, StoredMessage};
 
 use crate::client;
@@ -61,9 +64,12 @@ enum Job {
         bot_id: String,
         text: String,
     },
-    /// 清空某个 Bot 的私聊
+    SendGroup {
+        text: String,
+    },
+    /// 清空所选会话（Bot ID 或公共群聊 ID）。
     Clear {
-        bot_id: String,
+        chat_id: String,
     },
     /// 新建（`id` 为 `None`）或修改 Bot
     Save {
@@ -116,8 +122,12 @@ enum Update {
         kind: String,
         message: String,
     },
+    GroupSent {
+        text: String,
+        result: client::Result<SendGroupResult>,
+    },
     Cleared {
-        bot_id: String,
+        chat_id: String,
         removed: usize,
     },
     BotSaved {
@@ -144,11 +154,14 @@ struct State {
     current: Option<String>,
     status: Option<StatusResult>,
     sending: bool,
+    group: group::State,
+    drafts: HashMap<String, String>,
 }
 
 /// 整个窗口。
 struct App {
     window: gtk::ApplicationWindow,
+    group: group::Widgets,
     banner: gtk::Box,
     notice: gtk::Label,
     bot_list: gtk::Box,
@@ -186,12 +199,27 @@ impl App {
 
     fn set_sending(&self, sending: bool) {
         self.state.borrow_mut().sending = sending;
-        self.input.set_sensitive(!sending);
-        self.send_button.set_sensitive(!sending);
-        self.waiting.set_visible(sending);
-        if sending {
-            self.waiting.set_text(display::WAITING);
-        }
+        self.refresh_composer();
+    }
+
+    fn refresh_composer(&self) {
+        let state = self.state.borrow();
+        let group = state.current.as_deref() == Some(group::ID);
+        let busy = if group {
+            state.group.submitting || state.group.active
+        } else {
+            state.sending
+        };
+        let ready = state.current.is_some() && !busy;
+        self.input.set_sensitive(ready);
+        self.send_button.set_sensitive(ready);
+        self.waiting.set_visible(busy);
+        self.waiting.set_text(if group {
+            "正在等待群聊回复…"
+        } else {
+            display::WAITING
+        });
+        self.clear_action.set_enabled(state.current.is_some());
     }
 
     /// 顶部临时提示（3 秒后自己消失）。
@@ -298,14 +326,8 @@ fn build_window(application: &gtk::Application) {
     let bot_list = gtk::Box::new(gtk::Orientation::Vertical, 4);
     left.append(&bot_list);
 
-    let group_row = gtk::Button::with_label(&format!(
-        "{} · {}",
-        display::GROUP_CHAT_LABEL,
-        display::GROUP_CHAT_HINT
-    ));
+    let group_row = gtk::Button::with_label(display::GROUP_CHAT_LABEL);
     group_row.add_css_class("bot-row");
-    group_row.set_sensitive(false);
-    group_row.set_tooltip_text(Some("公共群聊在 T20 实现"));
     left.append(&group_row);
     left.append(&spacer());
 
@@ -418,6 +440,7 @@ fn build_window(application: &gtk::Application) {
 
     let app = Rc::new(App {
         window: window.clone(),
+        group: group::Widgets::new(group_row, &input),
         banner: banner.clone(),
         notice,
         bot_list,
@@ -436,6 +459,7 @@ fn build_window(application: &gtk::Application) {
 
     wire_actions(&app);
     wire_widgets(&app, &right_toggle);
+    group::connect(&app);
     start_update_loop(app.clone(), updates);
 
     window.present();
@@ -536,19 +560,19 @@ fn wire_actions(app: &Rc<App>) {
     let clear = app.clear_action.clone();
     let app_for_clear = app.clone();
     clear.connect_activate(move |_, _| {
-        let Some(bot) = app_for_clear.current_bot() else {
+        let Some(chat_id) = app_for_clear.state.borrow().current.clone() else {
             return;
         };
+        let title = app_for_clear.chat_title.text();
         let app_for_ok = app_for_clear.clone();
-        let bot_id = bot.id.clone();
         confirm(
             &app_for_clear.window,
             "清空本对话",
-            &format!("确定清空和「{}」的私聊记录吗？清空后不能恢复。", bot.name),
+            &format!("确定清空「{title}」的聊天记录吗？清空后不能恢复。"),
             "清空",
             move || {
                 app_for_ok.send(Job::Clear {
-                    bot_id: bot_id.clone(),
+                    chat_id: chat_id.clone(),
                 })
             },
         );
@@ -588,11 +612,11 @@ fn wire_widgets(app: &Rc<App>, right_toggle: &gtk::ToggleButton) {
 
 /// 发当前输入框里的消息。
 fn send_current(app: &Rc<App>) {
-    if app.state.borrow().sending {
+    if !app.send_button.is_sensitive() {
         return;
     }
-    let Some(bot) = app.current_bot() else {
-        app.flash("先选一个 Bot");
+    let Some(chat_id) = app.state.borrow().current.clone() else {
+        app.flash("先选一个会话");
         return;
     };
     let text = buffer_text(&app.input.buffer()).trim().to_string();
@@ -601,11 +625,17 @@ fn send_current(app: &Rc<App>) {
         return;
     }
     app.input.buffer().set_text("");
-    app.set_sending(true);
-    app.send(Job::Send {
-        bot_id: bot.id,
-        text,
-    });
+    if chat_id == group::ID {
+        app.state.borrow_mut().group.submitting = true;
+        app.refresh_composer();
+        app.send(Job::SendGroup { text });
+    } else {
+        app.set_sending(true);
+        app.send(Job::Send {
+            bot_id: chat_id,
+            text,
+        });
+    }
 }
 
 /// 后台线程：一条一条地执行 `Job`，结果通过 `async-channel` 送回主线程。
@@ -684,10 +714,18 @@ fn execute(paths: &Paths, job: Job) -> Vec<Update> {
                 }]
             }
         },
-        Job::Clear { bot_id } => {
-            let conversation_id = display::conversation_id_for(&bot_id);
+        Job::SendGroup { text } => {
+            let result = client::send_group(paths, &text);
+            vec![Update::GroupSent { text, result }]
+        }
+        Job::Clear { chat_id } => {
+            let conversation_id = if chat_id == group::ID {
+                chat_id.clone()
+            } else {
+                display::conversation_id_for(&chat_id)
+            };
             match client::clear_conversation(paths, &conversation_id) {
-                Ok(removed) => vec![Update::Cleared { bot_id, removed }],
+                Ok(removed) => vec![Update::Cleared { chat_id, removed }],
                 Err(error) => vec![Update::Failed {
                     kind: error.kind,
                     message: error.message,
@@ -859,15 +897,21 @@ fn apply(app: &Rc<App>, update: Update) {
                     .as_deref()
                     .map(|id| state.bots.iter().any(|bot| bot.id == id))
                     .unwrap_or(false);
-                if !still_there {
+                if !still_there && state.current.as_deref() != Some(group::ID) {
                     state.current = state.bots.first().map(|bot| bot.id.clone());
                 }
             }
             render_bots(app);
             let current = app.state.borrow().current.clone();
-            if let Some(bot_id) = current {
-                render_header(app);
-                app.send(Job::LoadMessages { bot_id });
+            render_header(app);
+            if let Some(chat_id) = current {
+                if chat_id == group::ID {
+                    group::update_mentions(app);
+                } else {
+                    app.send(Job::LoadMessages { bot_id: chat_id });
+                }
+            } else {
+                render_messages(app, &[]);
             }
         }
         Update::Messages { bot_id, messages } => {
@@ -903,9 +947,13 @@ fn apply(app: &Rc<App>, update: Update) {
                 scroll_to_bottom(app);
             }
         }
-        Update::Cleared { bot_id, removed } => {
-            if is_current(app, &bot_id) {
+        Update::GroupSent { text, result } => group::sent(app, text, result),
+        Update::Cleared { chat_id, removed } => {
+            if is_current(app, &chat_id) {
                 render_messages(app, &[]);
+                if chat_id == group::ID {
+                    group::reload(app);
+                }
             }
             app.flash(&format!("已清空 {removed} 条消息"));
         }
@@ -990,7 +1038,7 @@ fn render_bots(app: &Rc<App>) {
         name.set_halign(gtk::Align::Start);
         let app_for_select = app.clone();
         let bot_id = bot.id.clone();
-        name.connect_clicked(move |_| select_bot(&app_for_select, &bot_id));
+        name.connect_clicked(move |_| select_chat(&app_for_select, &bot_id));
         row.append(&name);
 
         let menu = gio::Menu::new();
@@ -1013,40 +1061,63 @@ fn render_bots(app: &Rc<App>) {
     }
 }
 
-/// 选中一个 Bot。
-fn select_bot(app: &Rc<App>, bot_id: &str) {
+/// 切换会话，并让每个会话保留自己的未发送草稿。
+fn select_chat(app: &Rc<App>, chat_id: &str) {
     {
         let mut state = app.state.borrow_mut();
-        if state.current.as_deref() == Some(bot_id) {
+        if state.current.as_deref() == Some(chat_id) {
             return;
         }
-        state.current = Some(bot_id.to_string());
+        if let Some(previous) = state.current.replace(chat_id.to_string()) {
+            let draft = buffer_text(&app.input.buffer());
+            if draft.is_empty() {
+                state.drafts.remove(&previous);
+            } else {
+                state.drafts.insert(previous, draft);
+            }
+        }
     }
+    let draft = app
+        .state
+        .borrow_mut()
+        .drafts
+        .remove(chat_id)
+        .unwrap_or_default();
+    app.input.buffer().set_text(&draft);
     render_bots(app);
     render_header(app);
     render_messages(app, &[]);
-    app.send(Job::LoadMessages {
-        bot_id: bot_id.to_string(),
-    });
+    if chat_id == group::ID {
+        app.send(Job::Refresh);
+        group::reload(app);
+    } else {
+        app.send(Job::LoadMessages {
+            bot_id: chat_id.to_string(),
+        });
+    }
+    app.input.grab_focus();
 }
 
 /// 重画中间顶部的标题与模型。
 fn render_header(app: &Rc<App>) {
-    match app.current_bot() {
-        Some(bot) => {
-            app.chat_title.set_text(&bot.name);
-            let model = display::model_text(bot.model_override.as_deref());
-            app.chat_model.set_text(&format!("模型：{model}"));
-            app.clear_action.set_enabled(true);
-            app.input.set_sensitive(!app.state.borrow().sending);
-            app.send_button.set_sensitive(!app.state.borrow().sending);
-        }
-        None => {
-            app.chat_title.set_text("（没有 Bot）");
-            app.chat_model.set_text("");
-            app.clear_action.set_enabled(false);
+    if is_current(app, group::ID) {
+        app.group.button.add_css_class("bot-row-active");
+        app.chat_title.set_text(display::GROUP_CHAT_LABEL);
+    } else {
+        app.group.button.remove_css_class("bot-row-active");
+        match app.current_bot() {
+            Some(bot) => {
+                app.chat_title.set_text(&bot.name);
+                let model = display::model_text(bot.model_override.as_deref());
+                app.chat_model.set_text(&format!("模型：{model}"));
+            }
+            None => {
+                app.chat_title.set_text("（没有 Bot）");
+                app.chat_model.set_text("");
+            }
         }
     }
+    app.refresh_composer();
 }
 
 /// 用一批消息重画消息列表。
@@ -1055,11 +1126,14 @@ fn render_messages(app: &Rc<App>, messages: &[StoredMessage]) {
         child.unparent();
     }
     if messages.is_empty() {
-        let name = app
-            .current_bot()
-            .map(|bot| bot.name)
-            .unwrap_or_else(|| "Bot".to_string());
-        let hint = gtk::Label::new(Some(&display::empty_chat_hint(&name)));
+        let text = if is_current(app, group::ID) {
+            "群聊暂无消息".to_string()
+        } else {
+            app.current_bot()
+                .map(|bot| display::empty_chat_hint(&bot.name))
+                .unwrap_or_default()
+        };
+        let hint = gtk::Label::new(Some(&text));
         hint.set_wrap(true);
         hint.set_xalign(0.0);
         hint.add_css_class("meta");
@@ -1086,6 +1160,10 @@ fn clear_empty_hint(app: &Rc<App>) {
 
 /// 往消息列表末尾加一条消息。
 fn append_message(app: &Rc<App>, message: &StoredMessage) {
+    append_bubble(app, message, None);
+}
+
+fn append_bubble(app: &Rc<App>, message: &StoredMessage, speaker: Option<&str>) {
     clear_empty_hint(app);
     let now = featherbot::text::now_epoch();
     let offset = featherbot::text::local_offset_minutes();
@@ -1105,6 +1183,11 @@ fn append_message(app: &Rc<App>, message: &StoredMessage) {
         "bot" => "msg-bot",
         _ => "msg-error",
     });
+
+    if let Some(speaker) = speaker {
+        let name = section_title(speaker);
+        bubble.append(&name);
+    }
 
     let body = gtk::Label::new(Some(&row.content));
     body.set_wrap(true);
