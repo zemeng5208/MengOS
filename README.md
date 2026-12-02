@@ -4,44 +4,38 @@
 
 ## 当前状态
 
-第二批任务（T10–T16）已完成：FeatherTerminal 有多标签、搜索、当前目录跟踪，右侧侧栏 6 个页面里
-**4 个有真实内容**（文件更改、网络连接、文件树、个人资料），另外 2 个（终端助手、密码库）
-显示「尚未实现」，等后续批次做。
+T17–T19 已合并。FeatherBot 提供用户级后台服务、命令行和独立的 GTK4 窗口，可管理 Bot 并进行私聊。模型网关默认停用。FeatherTerminal 已有多标签、搜索和四个可用的侧栏页，终端助手排在 T21，密码库排在第四批。
 
-- 每次推送到 `main` 都会自动构建 ISO，产物在 GitHub Actions 的 Artifacts 里。
-- 终端程序另外打了一个约 400KB 的 `.deb`，可以不下 ISO 就更新（见下）。
+当前集中验收覆盖 T3–T19。已有系统可先更新 deb，首次安装使用 ISO。VMware 安装、登录自启和真实供应商调用的结果待回填。[验收步骤、构建证据与下一步开发清单](docs/ACCEPTANCE.md)
 
-## 最近一次构建
+## T19 发布基线
 
-| 项目 | 值 |
+| 项目 | 已验证版本 |
 |---|---|
-| ISO 文件 | `MengOS-0.0.1-dev.53-amd64.iso` |
-| 大小 | 约 1.8G（Actions artifact 压缩包 1,908,908,936 字节） |
-| SHA256 | `9b8cc4a7e9994b250f2f2bff2a4f2a39cf65c4225a3978f01670aa45f3cdb5ec` |
-| 构建 | `build-iso` run#53（commit `dc78b4e`），两个 job 全 success |
-| 对应终端版本 | `feather-terminal 0.0.1+60`（427,732 字节 deb） |
+| ISO | `MengOS-0.0.1-dev.67-amd64.iso`，约 1.8 GiB |
+| ISO SHA256 | `4b08c99ccca67e7bbd94eb422ff065685859718360a20228d7dac359bf0f331e` |
+| 构建 | [build-iso #67](https://github.com/zemeng5208/MengOS/actions/runs/46882963980)，提交 `a1719d2`，镜像内两个包均为 `0.0.1+67` |
+| 更新源 | [Rust #74](https://github.com/zemeng5208/MengOS/actions/runs/46882964160) 发布 `feather-terminal` 和 `featherbot` 的 `0.0.1+74` 包 |
 
 ## 如何下载 ISO
 
-1. 打开 Actions 页面：<https://github.com/zemeng5208/MengOS/actions/workflows/build-iso.yml>
-2. 点最新一次 **成功**（绿色 ✓）的 `build-iso` 运行
+1. 复查上表基线时打开 [build-iso #67](https://github.com/zemeng5208/MengOS/actions/runs/46882963980)
+2. 需要较新的主线版本时，在 [build-iso 的 main 运行](https://github.com/zemeng5208/MengOS/actions/workflows/build-iso.yml?query=branch%3Amain) 中选择成功的构建并记录运行号
 3. 页面底部 **Artifacts** → 下载 `mengos-iso`
 4. 解压得到 `MengOS-<版本>-amd64.iso`，用 VMware Workstation 新建虚拟机挂载启动
 
-校验：在解压目录里跑 `sha256sum MengOS-*.iso`，和 `build-iso` 日志里 `SHA256` 那行对比。
+在 Windows PowerShell 的解压目录运行 `Get-FileHash .\MengOS-*.iso -Algorithm SHA256`，与所选运行中 `.sha256` 的值对比。
 
-## 如何用 `mengos-update-terminal` 更新终端
+## 更新 FeatherTerminal 和 FeatherBot
 
-已经装好 MengOS 的机器上，不用重下 ISO：
+在 MengOS 终端运行 `mengos-update`，更新源为 [dev-latest](https://github.com/zemeng5208/MengOS/releases/tag/dev-latest)。旧版若提示找不到命令，先运行一次 `mengos-update-terminal`，再运行 `mengos-update`。确认输出列出两个包的版本，关闭旧窗口。在当前登录会话运行以下命令以加载新版本。
 
-```bash
-mengos-update-terminal
+```sh
+systemctl --user restart feather-botd
+featherbot status
 ```
 
-它会从 `dev-latest` 预发布下载最新的 `feather-terminal` deb 并安装，最后打印安装后的版本号。
-更新完请关闭所有 FeatherTerminal 窗口再重新打开。
-
-想手动下载 deb：<https://github.com/zemeng5208/MengOS/releases/tag/dev-latest>
+从应用菜单打开 FeatherBot。新测试账号应显示网关未启用、Key 未设置。
 
 ## FeatherTerminal 快捷键
 
@@ -87,7 +81,7 @@ mengos-update-terminal
 |---|---|
 | `iso/` | live-build 配置（`auto/`、`config/package-lists/`、`config/includes.chroot/`、`config/hooks/`） |
 | `scripts/` | 构建与检查脚本 |
-| `rust/` | Rust 工作区（`feather-core`、`feather-terminal`） |
+| `rust/` | FeatherTerminal、FeatherBot 服务和窗口、模型网关及公共类型的 Rust 工作区 |
 | `docs/` | 任务书、进度、技术决策、用户手册 |
 | `dist/` | ISO 等构建产物（不入 Git） |
 
