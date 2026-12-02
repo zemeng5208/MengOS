@@ -52,8 +52,13 @@ def check_window(window, window_id, disabled):
     # 发送中 GTK 曾禁用输入框；用窗口内的实际位置把焦点还给它。
     box = editor.get_extents(Atspi.CoordType.WINDOW)
     x, y = box.x + box.width // 2, box.y + box.height // 2
-    subprocess.run(["xdotool", "mousemove", "--window", window_id, str(x), str(y), "click", "1"], check=True)
-    return True
+    subprocess.run(
+        ["xdotool", "mousemove", "--window", window_id, str(x), str(y), "click", "1"],
+        check=True,
+    )
+    # 用 GTK 的可编辑文本接口填入第二条消息，确认文字就绪再让 CI 按 Ctrl+Enter。
+    editor.set_text_contents("停用后验证")
+    return Atspi.Text.get_text(editor, 0, -1) == "停用后验证"
 
 
 def main():

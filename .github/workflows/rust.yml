@@ -279,7 +279,7 @@ jobs:
               cat bot-gui.log || true
               exit 1
             fi
-            WIN=$(timeout 10 xdotool search --sync --name "FeatherBot" | head -n1)
+            WIN=$(timeout 10 xdotool search --sync --onlyvisible --name "^FeatherBot " | head -n1)
             echo "找到窗口：$WIN"
             xdotool windowactivate --sync "$WIN" || xdotool windowfocus --sync "$WIN" || true
             sleep 2
@@ -299,8 +299,6 @@ jobs:
             /usr/bin/python3 ../scripts/check-bot-window.py ready "$APP" "$WIN"
             ./target/release/featherbot disable
             ./target/release/featherbot status
-            printf "停用后验证" | xclip -selection clipboard
-            xdotool key --clearmodifiers ctrl+v
             xdotool key --clearmodifiers ctrl+Return
             /usr/bin/python3 ../scripts/check-bot-window.py disabled "$APP" "$WIN"
             import -window root shot-bot-disabled.png
