@@ -10,6 +10,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::mpsc;
 
+use gtk::gio;
 use gtk::glib;
 use gtk::prelude::*;
 
@@ -226,8 +227,9 @@ where
 {
     let action = gio::SimpleAction::new(name, Some(glib::VariantTy::STRING));
     action.connect_activate(move |_, parameter| {
-        if let Some(id) = parameter.and_then(|value| value.get::<String>()) {
-            handler(&id);
+        let id = parameter.and_then(|value| value.str());
+        if let Some(id) = id {
+            handler(id);
         }
     });
     action
@@ -537,7 +539,11 @@ fn wire_actions(app: &Rc<App>) {
             "清空本对话",
             &format!("确定清空和「{}」的私聊记录吗？清空后不能恢复。", bot.name),
             "清空",
-            move || app_for_ok.send(Job::Clear { id: bot_id.clone() }),
+            move || {
+                app_for_ok.send(Job::Clear {
+                    bot_id: bot_id.clone(),
+                })
+            },
         );
     });
 }
@@ -1228,9 +1234,10 @@ fn open_bot_dialog(app: &Rc<App>, bot: Option<Bot>) {
 
     let app_for_save = app.clone();
     let dialog_for_save = dialog.clone();
+    let name_entry_for_save = name_entry.clone();
     let id = bot.as_ref().map(|bot| bot.id.clone());
     save.connect_clicked(move |_| {
-        let name = name_entry.text().to_string().trim().to_string();
+        let name = name_entry_for_save.text().to_string().trim().to_string();
         if name.is_empty() {
             error_label.set_text("名字不能为空");
             return;
@@ -1467,8 +1474,9 @@ fn open_key_dialog(app: &Rc<App>, parent: &gtk::Window, key_label: &gtk::Label) 
     let app_for_save = app.clone();
     let dialog_for_save = dialog.clone();
     let key_label_for_save = key_label.clone();
+    let entry_for_save = entry.clone();
     save.connect_clicked(move |_| {
-        let key = entry.text().to_string().trim().to_string();
+        let key = entry_for_save.text().to_string().trim().to_string();
         if key.is_empty() {
             return;
         }
