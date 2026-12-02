@@ -1,17 +1,26 @@
 #!/bin/sh
-# 把 FeatherTerminal 的 .desktop 放进“新用户桌面目录” /etc/skel/Desktop，并设为可执行，
+# 把 MengOS 自带程序的 .desktop 放进“新用户桌面目录” /etc/skel/Desktop，并设为可执行，
 # 这样 Xfce 不会把它当成不受信任的启动器（否则双击时会弹提示或直接拒绝运行）。
+#
+# 目前有两个：
+#   mengos-terminal.desktop  → FeatherTerminal（feather-terminal 的 deb）
+#   mengos-featherbot.desktop → FeatherBot（featherbot 的 deb）
 set -e
 
-DESKTOP=/usr/share/applications/mengos-terminal.desktop
+DESKTOPS="mengos-terminal.desktop mengos-featherbot.desktop"
 
-if [ ! -f "$DESKTOP" ]; then
-    echo "错误：$DESKTOP 不存在，feather-terminal 的 deb 没有装进 chroot" >&2
-    exit 1
-fi
+for name in $DESKTOPS; do
+    src="/usr/share/applications/$name"
+    if [ ! -f "$src" ]; then
+        echo "错误：$src 不存在，对应的 deb 没有装进 chroot" >&2
+        exit 1
+    fi
+done
 
 mkdir -p /etc/skel/Desktop
-install -m 0755 "$DESKTOP" /etc/skel/Desktop/mengos-terminal.desktop
+for name in $DESKTOPS; do
+    install -m 0755 "/usr/share/applications/$name" "/etc/skel/Desktop/$name"
+done
 
 echo "== /etc/skel/Desktop 内容 =="
 ls -l /etc/skel/Desktop/
@@ -20,7 +29,9 @@ ls -l /etc/skel/Desktop/
 for home in /home/user /home/live; do
     if [ -d "$home" ]; then
         mkdir -p "$home/Desktop"
-        install -m 0755 "$DESKTOP" "$home/Desktop/mengos-terminal.desktop"
+        for name in $DESKTOPS; do
+            install -m 0755 "/usr/share/applications/$name" "$home/Desktop/$name"
+        done
         echo "== $home/Desktop 内容 =="
         ls -l "$home/Desktop/"
     fi

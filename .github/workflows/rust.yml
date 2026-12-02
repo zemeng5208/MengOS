@@ -85,14 +85,15 @@ jobs:
           apt-get update
           apt-get install -y libgtk-4-dev libvte-2.91-gtk4-dev pkg-config \
             xvfb xauth imagemagick xdotool dbus-x11 fonts-noto-cjk zsh openbox \
-            adwaita-icon-theme elementary-xfce-icon-theme python3
+            adwaita-icon-theme elementary-xfce-icon-theme python3 xclip
       - name: 检查侧栏图标在图标主题里是否存在
         run: |
           set -u
           missing=0
           for icon in document-edit-symbolic network-wired-symbolic folder-symbolic \
                       dialog-information-symbolic avatar-default-symbolic dialog-password-symbolic \
-                      text-x-generic-symbolic; do
+                      text-x-generic-symbolic \
+                      view-more-symbolic; do
             hits=$(find /usr/share/icons -type f \( -name "${icon}.svg" -o -name "${icon}.png" \) 2>/dev/null | head -n 3)
             if [ -z "$hits" ]; then
               echo "MISSING: $icon"
@@ -106,8 +107,8 @@ jobs:
             echo "有图标在图标主题里不存在，需要换名字"
             exit 1
           fi
-      - name: 编译 release 版 FeatherTerminal
-        run: cargo build --release -p feather-terminal
+      - name: 编译 release 版 FeatherTerminal、feather-botd、featherbot、FeatherBot 窗口
+        run: cargo build --release -p feather-terminal -p featherbot -p feather-bot-ui
       - name: 虚拟显示器里启动、输入命令、截图
         run: |
           export GSK_RENDERER=cairo
@@ -206,6 +207,124 @@ jobs:
             cat app.log || true
           '
           ls -l shot-start.png shot-sidebar-hidden.png shot-sidebar.png shot-files.png shot-echo.png shot-changes.png shot-changes-diff.png shot-network.png shot-profile.png shot-tabs.png
+      # T19：真的把 FeatherBot 窗口跑起来。假模型 + feather-botd + featherbot-gui，
+      # 自动在输入框里粘「你好」并发送，截图证明界面上的文字都对。
+      - name: FeatherBot 窗口冒烟（假模型 + feather-botd + 窗口截图）
+        run: |
+          export GSK_RENDERER=cairo
+          export NO_AT_BRIDGE=1
+          export GDK_BACKEND=x11
+          # 假模型服务：和 bot-smoke 里那个一样，不访问任何真实模型
+          cat > /tmp/fake_model.py <<'PY'
+          import json
+          import time
+          from http.server import BaseHTTPRequestHandler, HTTPServer
+
+          class Handler(BaseHTTPRequestHandler):
+              def do_POST(self):
+                  length = int(self.headers.get("Content-Length", "0"))
+                  self.rfile.read(length)
+                  # 故意慢一点：好让截图拍到「正在等待模型回复…」那一行
+                  time.sleep(2.5)
+                  out = json.dumps({
+                      "model": "test-model",
+                      "choices": [{"message": {"role": "assistant", "content": "这是来自测试服务的回复"}}],
+                      "usage": {"prompt_tokens": 7, "completion_tokens": 3},
+                  }).encode()
+                  self.send_response(200)
+                  self.send_header("Content-Type", "application/json")
+                  self.send_header("Content-Length", str(len(out)))
+                  self.end_headers()
+                  self.wfile.write(out)
+
+              def log_message(self, *args):
+                  pass
+
+          HTTPServer(("127.0.0.1", 8799), Handler).serve_forever()
+          PY
+          python3 /tmp/fake_model.py &
+          FAKE=$!
+          sleep 1
+          export XDG_RUNTIME_DIR=/tmp/xdg-runtime-bot-gui
+          rm -rf ~/.config/mengos ~/.local/share/mengos "$XDG_RUNTIME_DIR"
+          mkdir -p "$XDG_RUNTIME_DIR"
+          SOCKET="$XDG_RUNTIME_DIR/mengos/featherbot.sock"
+          BIN=./target/release
+          "$BIN/feather-botd" >/tmp/botd-gui.log 2>&1 &
+          BOTD=$!
+          for _ in $(seq 1 50); do
+            if [ -S "$SOCKET" ]; then break; fi
+            sleep 0.2
+          done
+          if [ ! -S "$SOCKET" ]; then
+            echo "错误：socket 没出现"
+            cat /tmp/botd-gui.log || true
+            exit 1
+          fi
+          "$BIN/featherbot" config preset custom
+          "$BIN/featherbot" config base-url "http://127.0.0.1:8799/v1"
+          "$BIN/featherbot" config model test-model
+          printf 'sk-test-FAKE-0000\n' | "$BIN/featherbot" key set
+          printf 'y\n' | "$BIN/featherbot" enable
+          "$BIN/featherbot" status
+          "$BIN/featherbot" bots
+          xvfb-run -a -s "-screen 0 1280x800x24" bash -euc '
+            openbox &
+            sleep 2
+            ./target/release/featherbot-gui >bot-gui.log 2>&1 &
+            APP=$!
+            sleep 12
+            if ! kill -0 "$APP" 2>/dev/null; then
+              echo "ERROR: featherbot-gui 在 12 秒内退出了（启动即崩溃）"
+              cat bot-gui.log || true
+              exit 1
+            fi
+            WIN=$(xdotool search --sync --name "FeatherBot" | head -n1)
+            echo "找到窗口：$WIN"
+            xdotool windowactivate --sync "$WIN" || xdotool windowfocus --sync "$WIN" || true
+            sleep 2
+            import -window root shot-bot-start.png
+            # 中文没法用 xdotool type 打进去，走剪贴板粘贴
+            printf "你好" | xclip -selection clipboard
+            xdotool key --clearmodifiers ctrl+v
+            sleep 2
+            import -window root shot-bot-typed.png
+            xdotool key --clearmodifiers ctrl+Return
+            # 假模型故意回得慢，这一张能拍到「正在等待模型回复…」和变灰的输入区
+            sleep 1
+            import -window root shot-bot-waiting.png
+            sleep 9
+            import -window root shot-bot.png
+            kill "$APP" || true
+            echo "== FeatherBot 窗口自己的输出 =="
+            cat bot-gui.log || true
+          '
+          echo "== 窗口发出去的消息（用命令行核对 botd 里真的存下了）=="
+          "$BIN/featherbot" history --bot 助手 > /tmp/history-gui.txt
+          cat /tmp/history-gui.txt
+          grep -q "你好" /tmp/history-gui.txt
+          grep -q "这是来自测试服务的回复" /tmp/history-gui.txt
+          echo "OK：窗口里的对话真的进了 botd"
+          echo "== 停用网关，再开一次窗口（截图里应当有黄色提示条）=="
+          "$BIN/featherbot" disable
+          "$BIN/featherbot" status
+          xvfb-run -a -s "-screen 0 1280x800x24" bash -euc '
+            openbox &
+            sleep 2
+            ./target/release/featherbot-gui >bot-gui-disabled.log 2>&1 &
+            APP=$!
+            sleep 12
+            if ! kill -0 "$APP" 2>/dev/null; then
+              echo "ERROR: 停用网关后 featherbot-gui 在 12 秒内退出了"
+              cat bot-gui-disabled.log || true
+              exit 1
+            fi
+            import -window root shot-bot-disabled.png
+            kill "$APP" || true
+            cat bot-gui-disabled.log || true
+          '
+          kill "$BOTD" "$FAKE" 2>/dev/null || true
+          ls -l shot-bot-start.png shot-bot-typed.png shot-bot-waiting.png shot-bot.png shot-bot-disabled.png
       - name: 上传截图
         uses: actions/upload-artifact@v4
         with:
@@ -221,6 +340,11 @@ jobs:
             rust/shot-network.png
             rust/shot-profile.png
             rust/shot-tabs.png
+            rust/shot-bot-start.png
+            rust/shot-bot-typed.png
+            rust/shot-bot-waiting.png
+            rust/shot-bot.png
+            rust/shot-bot-disabled.png
           if-no-files-found: error
 
   # T18：真的把 feather-botd 跑起来，用命令行走一遍完整流程：
@@ -242,14 +366,15 @@ jobs:
           apt-get update
           # open-vm-tools 是 featherbot deb 的依赖（mengos-mount-shared 需要 vmhgfs-fuse），
           # 在这里装一遍同时也证明这个包名在 trixie 里是对的
-          apt-get install -y python3 systemd dpkg-dev open-vm-tools
+          apt-get install -y python3 systemd dpkg-dev open-vm-tools \
+            libgtk-4-dev pkg-config
           # 容器里不让安装脚本真的去启动服务
           printf '#!/bin/sh\nexit 101\n' > /usr/sbin/policy-rc.d
           chmod +x /usr/sbin/policy-rc.d
       - name: 安装 cargo-deb
         run: cargo install cargo-deb --locked
-      - name: 编译 release 版 feather-botd 与 featherbot
-        run: cargo build --release -p featherbot
+      - name: 编译 release 版 feather-botd、featherbot 与 FeatherBot 窗口
+        run: cargo build --release -p featherbot -p feather-bot-ui
       - name: 打包 featherbot .deb 并检查内容
         run: |
           VERSION="0.0.1+${GITHUB_RUN_NUMBER}"
@@ -261,6 +386,11 @@ jobs:
           dpkg-deb -I target/debian/featherbot_latest_amd64.deb
           echo "== 文件列表（注意权限位）=="
           dpkg-deb -c target/debian/featherbot_latest_amd64.deb
+          echo "== T19：窗口程序和桌面文件必须在 featherbot 这个 deb 里 =="
+          dpkg-deb -c target/debian/featherbot_latest_amd64.deb | grep 'usr/bin/featherbot-gui'
+          dpkg-deb -c target/debian/featherbot_latest_amd64.deb | grep 'usr/share/applications/mengos-featherbot.desktop'
+          dpkg-deb -c target/debian/featherbot_latest_amd64.deb | grep 'usr/bin/featherbot-gui' | grep -q '^-rwxr-xr-x'
+          echo "OK：featherbot-gui 是 0755，桌面文件也在 deb 里"
       - name: 安装 deb 并检查用户服务
         run: |
           dpkg -i target/debian/featherbot_latest_amd64.deb
@@ -269,10 +399,18 @@ jobs:
           dpkg -L featherbot | sort
           echo "== 权限 =="
           ls -l /usr/bin/featherbot /usr/bin/feather-botd /usr/bin/mengos-mount-shared \
-                /usr/lib/systemd/user/feather-botd.service
+                /usr/bin/featherbot-gui /usr/lib/systemd/user/feather-botd.service \
+                /usr/share/applications/mengos-featherbot.desktop
           test -x /usr/bin/featherbot
           test -x /usr/bin/feather-botd
           test -x /usr/bin/mengos-mount-shared
+          test -x /usr/bin/featherbot-gui
+          echo "== 桌面文件内容（T19 要求 Icon 名字在 CI 里核对过）=="
+          cat /usr/share/applications/mengos-featherbot.desktop
+          grep -q '^Exec=featherbot-gui$' /usr/share/applications/mengos-featherbot.desktop
+          grep -q '^Icon=dialog-information-symbolic$' /usr/share/applications/mengos-featherbot.desktop
+          echo "== deb 的依赖里应当有 GTK4（featherbot-gui 用得到）=="
+          dpkg-deb -f target/debian/featherbot_latest_amd64.deb Depends
           echo "== postinst 是否把用户服务设成默认启动 =="
           ls -l /etc/systemd/user/default.target.wants/ || true
           test -L /etc/systemd/user/default.target.wants/feather-botd.service
@@ -452,6 +590,8 @@ jobs:
           apt-get install -y libgtk-4-dev libvte-2.91-gtk4-dev pkg-config gh
       - name: 安装 cargo-deb
         run: cargo install cargo-deb --locked
+      - name: 编译 release 版二进制（两个 deb 里要装这些）
+        run: cargo build --release -p feather-terminal -p featherbot -p feather-bot-ui
       - name: 打包 deb（版本号 0.0.1+<CI 运行号>）
         run: |
           VERSION="0.0.1+${GITHUB_RUN_NUMBER}"

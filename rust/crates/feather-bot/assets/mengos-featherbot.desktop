@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=FeatherBot
+Name[zh_CN]=FeatherBot 模型助手
+Comment=MengOS AI bot window
+Comment[zh_CN]=MengOS 的 AI Bot 窗口（私聊、Bot 管理、模型网关设置）
+Exec=featherbot-gui
+Icon=dialog-information-symbolic
+Terminal=false
+StartupNotify=true
+Categories=Utility;Network;
+Keywords=AI;Bot;Chat;MengOS;
