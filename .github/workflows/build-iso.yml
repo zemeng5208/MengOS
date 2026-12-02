@@ -26,7 +26,7 @@ jobs:
       - name: 先编译 FeatherBot 窗口（它的二进制要装进 featherbot 的 deb）
         env:
           MENGOS_BUILD: 0.0.1+${{ github.run_number }}
-        run: cargo build --release -p feather-bot-ui
+        run: cargo build --locked --release -p feather-bot-ui
       - name: 打包 feather-terminal 与 featherbot
         env:
           # 与 rust.yml 保持一致：窗口标题与 deb 版本号都带 CI 运行号

@@ -35,13 +35,15 @@ jobs:
       - name: 安装 rustfmt 与 clippy
         run: rustup component add rustfmt clippy
       - name: 编译 release 版 FeatherTerminal
-        run: cargo build --release -p feather-terminal
+        run: cargo build --locked --release -p feather-terminal
       - name: Clippy（警告当作错误）
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - name: 检查格式
         run: cargo fmt --all -- --check
       - name: 单元测试
-        run: cargo test --workspace
+        run: cargo test --workspace --locked
+      - name: 验证构建没有改写锁文件
+        run: git diff --exit-code -- Cargo.lock
       - name: 确认依赖树里没有 OpenSSL（T17 要求：ureq 只用 rustls）
         run: |
           set +e
@@ -108,7 +110,7 @@ jobs:
             exit 1
           fi
       - name: 编译 release 版 FeatherTerminal、feather-botd、featherbot、FeatherBot 窗口
-        run: cargo build --release -p feather-terminal -p featherbot -p feather-bot-ui
+        run: cargo build --locked --release -p feather-terminal -p featherbot -p feather-bot-ui
       - name: 虚拟显示器里启动、输入命令、截图
         run: |
           export GSK_RENDERER=cairo
@@ -365,7 +367,7 @@ jobs:
       - name: 安装 cargo-deb
         run: cargo install cargo-deb --locked
       - name: 编译 release 版 feather-botd、featherbot 与 FeatherBot 窗口
-        run: cargo build --release -p featherbot -p feather-bot-ui
+        run: cargo build --locked --release -p featherbot -p feather-bot-ui
       - name: 打包 featherbot .deb 并检查内容
         run: |
           VERSION="0.0.1+${GITHUB_RUN_NUMBER}"
@@ -582,7 +584,7 @@ jobs:
       - name: 安装 cargo-deb
         run: cargo install cargo-deb --locked
       - name: 编译 release 版二进制（两个 deb 里要装这些）
-        run: cargo build --release -p feather-terminal -p featherbot -p feather-bot-ui
+        run: cargo build --locked --release -p feather-terminal -p featherbot -p feather-bot-ui
       - name: 打包 deb（版本号 0.0.1+<CI 运行号>）
         run: |
           VERSION="0.0.1+${GITHUB_RUN_NUMBER}"
