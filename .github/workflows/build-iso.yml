@@ -23,6 +23,10 @@ jobs:
           apt-get install -y libgtk-4-dev libvte-2.91-gtk4-dev pkg-config
       - name: 安装 cargo-deb
         run: cargo install cargo-deb --locked
+      - name: 先编译 FeatherBot 窗口（它的二进制要装进 featherbot 的 deb）
+        env:
+          MENGOS_BUILD: 0.0.1+${{ github.run_number }}
+        run: cargo build --release -p feather-bot-ui
       - name: 打包 feather-terminal 与 featherbot
         env:
           # 与 rust.yml 保持一致：窗口标题与 deb 版本号都带 CI 运行号
@@ -85,6 +89,11 @@ jobs:
           grep -iq '^feather-terminal' dist/*.packages.txt
           grep -iq '^featherbot' dist/*.packages.txt
           echo "OK：两个 deb 都进了包清单"
+          echo "== T19：hook 打印出来的桌面图标（两个 .desktop 都要在）=="
+          grep -n 'Desktop 内容' -A 8 iso/build.log | head -60 || true
+          grep -q 'mengos-terminal.desktop' iso/build.log
+          grep -q 'mengos-featherbot.desktop' iso/build.log
+          echo "OK：/etc/skel/Desktop 里同时有 FeatherTerminal 和 FeatherBot 的启动器"
           echo "== 包清单总行数 =="
           wc -l dist/*.packages.txt
           echo "== 包清单前 3 行（说明格式）=="

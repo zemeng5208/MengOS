@@ -35,6 +35,9 @@ maintainer-scripts = "debian"
 assets = [
     ["target/release/feather-botd", "usr/bin/feather-botd", "755"],
     ["target/release/featherbot", "usr/bin/featherbot", "755"],
+    # FeatherBot 窗口（feather-bot-ui 编译出来的程序，CI 里先复制到这里）
+    ["target/release/featherbot-gui", "usr/bin/featherbot-gui", "755"],
+    ["assets/mengos-featherbot.desktop", "usr/share/applications/mengos-featherbot.desktop", "644"],
     ["assets/feather-botd.service", "usr/lib/systemd/user/feather-botd.service", "644"],
     ["assets/mengos-mount-shared", "usr/bin/mengos-mount-shared", "755"],
 ]
