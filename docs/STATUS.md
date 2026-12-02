@@ -21,6 +21,7 @@
 | T16 侧栏：个人资料 + 第二批收尾 | 已完成（等待验收） | 2026-11-28 | dc78b4e（squash 合并，PR #16） | ① 个人资料页全部读本机真实数据、读不到写「未知」：用户名/UID/所属组来自 `/proc/self/status` + `/etc/passwd` + `/etc/group`，主机名 `/proc/sys/kernel/hostname`，系统版本 `/etc/os-release` 的 `PRETTY_NAME`，内核版本 `/proc/sys/kernel/osrelease`，当前 shell 环境变量 `SHELL`，终端版本编译期注入，本次开机 `/proc/uptime`；② 常用命令 Top 10：读 `~/.zsh_history`（或 `$HISTFILE`），去掉 zsh 扩展历史前缀 `: 时间:耗时;`，**只取每行第一个单词**，跳过空行和注释行，按次数排序、并列按字典序；页面写明任务书原话「只统计命令名称，不显示参数。数据只在本机读取，不上传。」，文件不存在显示「暂无历史记录」；③ AI 使用统计一栏写「未关联（FeatherBot 尚未实现）」；④ 解析逻辑全是纯函数（`strip_history_prefix`、`command_name`、`top_commands`、`parse_uptime`、`format_uptime`、`parse_os_release`、`parse_self_status`、`username_for_uid`、`group_names`），样例放 `tests/fixtures/`（`zsh-history.txt`、`proc-uptime.txt`、`os-release.txt`、`proc-self-status.txt`、`passwd.txt`、`group.txt`），8 个单元测试 + 1 个 collector 测试；⑤ 所有读取都在后台线程，界面不阻塞，「刷新」按钮重读；⑥ CI 实测 `7 passed` + `53 passed`（20 旧 + 11 文件更改 + 12 网络 + 1 collector + 9 个人资料），clippy/格式通过；⑦ `shot-profile.png` 显示「个人资料 / 当前目录：/tmp/gitdemo / 用户名 root / UID 0 / 所属组 root / 主机名 be83e0438101 / 系统版本 Debian GNU/Linux 13 (trixie) / 内核版本 7.0.1-1020-azure / 当前 shell 未知 / 终端版本 0.0.1+59 / 本次开机 2 分 28 秒 / 常用命令 Top 10 + 说明 + 暂无历史记录 / AI 使用统计：未关联（FeatherBot 尚未实现）」（CI 容器里没有 `SHELL` 环境变量、也没有 `~/.zsh_history`，所以如实显示「未知」「暂无历史记录」，不是编造）；⑧ 收尾：`README.md` 重写（当前状态、如何下载 ISO、`mengos-update-terminal` 用法、8 个快捷键、侧栏 6 页状态表），新增 `docs/USER_GUIDE_ZH.md`（逐页用法 + 数据来源 + 隐私说明 + 尚未实现的页面）；⑨ main run#60 三个 job 全 success，`feather-terminal_0.0.1+60_amd64.deb` 427,732 字节；⑩ 手动触发 ISO 构建 `build-iso` run#53（46131843562，commit `dc78b4e`）两个 job 全 success，产物 `MengOS-0.0.1-dev.53-amd64.iso`（日志原文 `-rw-r--r-- 1 root root 1.8G ... MengOS-0.0.1-dev.53-amd64.iso`，artifact 压缩包 1,908,908,936 字节），SHA256 `9b8cc4a7e9994b250f2f2bff2a4f2a39cf65c4225a3978f01670aa45f3cdb5ec` |
 | T17 设计资料入库 + feather-gateway | 已完成（等待验收） | 2026-11-29 | ab74ddd（squash 合并，PR #17） | ① 设计资料入库：`docs/design/VISUAL_BASELINE.md`、`docs/design/visual-reference.jpg`、`docs/TASKBOOK.md` 补第三批任务卡、`docs/DECISIONS.md` 补第三批决定；② 新 crate `feather-gateway`（`ureq 3.5.2` 只用 rustls，加 `serde`/`serde_json`/`thiserror`）：4 个预设（DeepSeek 默认 / 阿里云百炼兼容模式 / 本地 Ollama / 自定义）、`GatewayConfig`、`chat()` 整段返回、错误分类（`Disabled`/`MissingKey`/`NotConfigured`/`Auth`/`RateLimited`/`Server`/`Timeout`/`Network`/`BadResponse`）、`Secret` 手写 `Debug`/`Display` 只输出 `<redacted>`、`redact()`/`truncate_detail()`；③ 17 个集成测试（`std::net::TcpListener` 起假服务，覆盖未启用/缺 Key/401/429/5xx/超时/结构不对）；④ CI 实测 `cargo tree -i openssl-sys` 原文 `error: package ID specification 'openssl-sys' did not match any packages`（exit 101），随后脚本打印「OK：依赖树里没有 openssl-sys，也没有任何 openssl 包」；测试 `7 passed` + `17 passed` + `53 passed`；⑤ 顺手把 `mengos-update`（一条命令装 feather-terminal + featherbot 两个 deb）放进 feather-terminal 的 deb；run 46145745529 全绿 |
 | T18 feather-botd + featherbot 命令行 + 打包 | 已完成（等待验收） | 2026-11-29 | cb0cb30（squash 合并，PR #19） | ① 新 crate `feather-bot` 出两个程序：`feather-botd`（用户级 systemd 服务，Unix socket 上的 JSONL 协议 v1，每连接一线程，模型调用阻塞在该线程）与 `featherbot`（命令行，只通过 socket 通信；连不上时提示 `feather-botd 未运行，请执行：systemctl --user start feather-botd`）；② 数据位置：`~/.config/mengos/featherbot/{config.toml,secrets.toml}`、`~/.local/share/mengos/featherbot/{bots.json,conversations/<对话ID>.jsonl,usage.jsonl}`，文件 0600 / 目录 0700；坏文件备份成 `.broken-<Unix 秒>` 后用默认值并在 stderr 警告，不崩溃；③ 任务书要求的 15 个方法全部实现，另加 `set_key`/`clear_key` 让命令行完全不碰数据文件；`get_config` 只返回 `{key_set, key_len}`；④ 命令行：`status`、`config preset|model|base-url`、`enable`（打印「将把你输入的消息发送到 <主机名>，是否继续？[y/N]」，输入 y 才启用）、`disable`、`key set`（隐藏输入）/ `key import <文件>`（读第一行，成功后提示删除原文件）/ `key clear`、`bots`、`chat "<消息>" [--bot <名字>]`（最后打印 `tokens: 输入 X / 输出 Y`，未返回时「供应商未返回」+ 耗时）、`history`、`clear [--bot|--all]`、`usage`；⑤ `docs/FEATHERBOT_PROTOCOL.md` 写清协议与每个方法的请求/响应示例；⑥ deb `featherbot_0.0.1+61_amd64.deb`（1,323,880 字节）：`/usr/bin/feather-botd` 3,310,960、`/usr/bin/featherbot` 817,336、`/usr/bin/mengos-mount-shared` 852、`/usr/lib/systemd/user/feather-botd.service` 502，含 `postinst`/`prerm`，`Depends: libc6 (>= 2.34), libc6 (>= 2.39), open-vm-tools`；CI 实测 `dpkg -S /usr/bin/vmhgfs-fuse` → `open-vm-tools: /usr/bin/vmhgfs-fuse`，装完存在软链 `/etc/systemd/user/default.target.wants/feather-botd.service`；⑦ 测试 35 个单元 + 3 个集成（集成测试用环境变量把 socket/配置/数据指到临时目录，`TcpListener` 起假模型服务跑完整 `send_message`，检查回复、JSONL、usage、0600、假 Key 不在数据目录）；⑧ 新增 `bot-smoke` job：打包并安装 deb → 假模型服务（固定回复「这是来自测试服务的回复」）→ 起 botd → 配置/Key/启用/聊天/历史/用量/清空，日志原文有 `这是来自测试服务的回复`、`tokens: 输入 7 / 输出 3`、`"stream":false`、五个数据文件都是 `600`；最后一步 `grep -r "sk-test-FAKE-0000" ~/.local/share/mengos ~/.cache` 无任何输出；⑨ main run#69 三个 job 全 success，`dev-latest` 里 `featherbot_latest_amd64.deb` 1,323,808 字节；ISO run#62 全 success，`MengOS-0.0.1-dev.62-amd64.iso` 1.8G，SHA256 `b56161909321a56bc409f3086b1cb6020d98f4c7717d2278dce04dde142f9a05`，chroot 里两个 deb 都装上了（`Unpacking feather-terminal (0.0.1+62)`、`Unpacking featherbot (0.0.1+62)`） |
+| T19 FeatherBot 独立窗口（Bot 管理 + 私聊） | 已完成（等待验收） | 2026-12-02 | a1719d2（squash 合并，PR #20） | ① 新 crate `feather-bot-ui` 出 `featherbot-gui`（`gtk4 0.11.5`，必须开 `v4_12` feature 才有 `CssProvider::load_from_string`，否则编译不过；工作区里别的 crate 开了 `v4_18`，`load_from_data` 反倒成了 deprecated）：左栏 260px（Bot 列表 + 状态点「启用紫色 / 停用灰色」+ 灰掉的「公共群聊 · T20 实现」+ 底部「+ 新建 Bot」）、中间私聊（标题「助手」+ 所用模型、用户靠右浅紫气泡 / Bot 靠左白气泡、每条下面一行小字时间、Bot 那条再加「输入 X / 输出 Y · 耗时 ms」、多行输入框 + 「发送」+ `Ctrl+Enter`）、右栏 300px 可折叠（标题「共享 GUI 工作区」+ 任务书原文「尚未实现（第四批）……」）；② Bot 菜单（名称旁 `···`）编辑 / 复制 / 停用启用 / 删除，删除确认写明「会同时删除该 Bot 的私聊记录」；编辑对话框可改名称、persona、模型（留空 = 用网关默认模型，提交 `""` 清掉覆盖）；③ 顶部黄色提示条「模型网关未启用」+「设置」：预设、base_url、模型、超时、Key 状态（只显示「已设置（长度 N）/ 未设置」）、「设置 Key」（隐藏输入）、「启用」开关（第一次启用前弹确认，写明将发往的主机名）；④ 私聊标题栏 `view-more-symbolic` 菜单「清空本对话」（确认后调 `clear_conversation`）；⑤ 发送时输入框与按钮禁用 + 显示「正在等待模型回复…」，回复到了恢复；失败时先重拉 botd 里的真实记录，再插一条红色系统行「中文说明：原文」（`not_configured`/`disabled`/`missing_key`/`auth`/`rate_limited`/`server`/`timeout`/`network`/`bad_response`/`not_running`/`storage`/`not_found`/`conflict`/`bad_params` 都有中文名）；⑥ **只通过 socket 与 botd 通信**：worker 线程用 `std::sync::mpsc` 收任务、`async-channel` 回结果、`glib::spawn_future_local` 在 GTK 主线程处理，主线程不做任何阻塞 IO；⑦ 颜色只在 `assets/featherbot.css` 一个文件（`grep '#[0-9A-Fa-f]{6}'` 在 `src/*.rs` 里零命中；主色 `#7B6CF6`、浅背景 `#F7F6FB`、文字 `#26243A` 已用，强调色 `#F4B89A` 先登记待 T20 用）；⑧ `display.rs` 纯逻辑 14 个单元测试（消息展示模型、时间「同一天 HH:MM / 跨天 MM-DD HH:MM」、`tokens: 输入 X / 输出 Y`、错误文案、私聊对话 ID `private-<id>`）；⑨ 打包进 `featherbot` 的 deb：`./usr/bin/featherbot-gui` 1,024,624 字节 `-rwxr-xr-x`、`./usr/share/applications/mengos-featherbot.desktop` 344 字节，`Depends` 多了 `libgtk-4-1 (>= 4.12.0)`；hook `0300-mengos-terminal-icon` 改成装两个 `.desktop`（`mengos-terminal.desktop` + `mengos-featherbot.desktop`）进 `/etc/skel/Desktop`，ISO 构建日志原文 `-rwxr-xr-x 1 root root 344 … mengos-featherbot.desktop`；⑩ CI 实测（run 46880650009 / 46880649849 全绿）：`check` 129 个测试全过（14+7+17+53+35+3），`clippy --workspace --all-targets -D warnings` 与 `cargo fmt --check` 通过；`bot-smoke` 用 `dpkg-deb -c` 核实 `./usr/bin/featherbot-gui` 是 `-rwxr-xr-x`、`grep '^Exec=featherbot-gui$'` 与 `grep '^Icon=dialog-information-symbolic$'` 都命中；`gui-smoke` 新增 FeatherBot 窗口冒烟（假模型固定回「这是来自测试服务的回复」、usage 7/3、故意延迟 2.5 秒）：日志原文 `找到窗口：8388610`、`12-02 12:27  我：你好`、`OK：窗口里的对话真的进了 botd`；⑪ 截图证据 5 张：`shot-bot.png`（左栏「助手」、中间「你好」与「这是来自测试服务的回复」+ `输入 7 / 输出 3 · 2501 ms`、右栏「共享 GUI 工作区」）、`shot-bot-waiting.png`（「正在等待模型回复…」+ 发送按钮变灰）、`shot-bot-disabled.png`（黄色「模型网关未启用」+「设置」）、`shot-bot-start.png`、`shot-bot-typed.png`；⑫ main 上 `rust` run 46882964160 与 `build-iso` run 46882963980 全 success：`publish-deb` 把 `featherbot_latest_amd64.deb`（1,450,276 字节，`0.0.1+74`）发到 `dev-latest`，`build-iso` 给出 `MengOS-0.0.1-dev.67-amd64.iso` 1.8G、SHA256 `4b08c99ccca67e7bbd94eb422ff065685859718360a20228d7dac359bf0f331e`，chroot 里 `Unpacking feather-terminal (0.0.1+67)`、`Unpacking featherbot (0.0.1+67)`，`/etc/skel/Desktop/mengos-featherbot.desktop` 为 `-rwxr-xr-x 344` |
 
 ## 验收修复记录（2026-11-19，用户实测 dev.14 后提出）
 
@@ -36,12 +37,25 @@
 
 ## 当前任务
 
-第三批第一段（**T17 → T18**）已完成并合并，**现在停下等用户验收 T18**（第二批 T3–T16 的验收按用户要求仍然集中到最后一起做）：
+第三批已做到 **T17 → T19**，全部合并进 main，**现在停下等用户验收**（第二批 T3–T16 与第三批的验收按用户要求集中到最后一起做）：
 
 - T17 设计资料入库 + `feather-gateway` 模型接口库：`ab74ddd`
 - T18 `feather-botd` 后台服务 + `featherbot` 命令行 + 打包：`cb0cb30`
+- T19 FeatherBot 独立窗口（Bot 管理 + 私聊）：`a1719d2`
 
-T18 的验收方式：**只需更新 deb**——在 MengOS 里先跑 `mengos-update-terminal`（把终端换到带 `mengos-update` 的版本），再跑 `mengos-update`（同时装 feather-terminal 与 featherbot），然后按任务书 T18 的 A0–A11 逐条检查。A6/A7 需要用你自己的真实 Key（DeepSeek 或阿里云百炼），Key 只保存在 `~/.config/mengos/featherbot/secrets.toml`（0600），不进日志、不进仓库、不进汇报。
+T19 的验收方式：**只需更新 deb**——在 MengOS 里先跑 `mengos-update-terminal`，再跑 `mengos-update`（一次装好 feather-terminal 与 featherbot，FeatherBot 窗口就在 featherbot 这个包里），然后按任务书 T19 的 A0–A9 逐条检查。
+
+桌面图标：`/etc/skel/Desktop` 只对**之后新建的用户**生效，所以已经装好的系统上桌面不会自动多出 FeatherBot 图标。想从桌面启动就执行一次（中文系统的桌面目录是 `~/桌面`，英文是 `~/Desktop`）：
+
+```bash
+cp /usr/share/applications/mengos-featherbot.desktop ~/桌面/
+chmod +x ~/桌面/mengos-featherbot.desktop
+# 桌面目录是英文的就把 ~/桌面 换成 ~/Desktop
+```
+
+不想复制就从菜单里搜「FeatherBot」。
+
+带 FeatherBot 窗口的 ISO（如果更想重装）：`MengOS-0.0.1-dev.67-amd64.iso`（1.8G，SHA256 `4b08c99ccca67e7bbd94eb422ff065685859718360a20228d7dac359bf0f331e`，build-iso run#67，chroot 里 feather-terminal 与 featherbot 都是 `0.0.1+67`）。
 
 带 FeatherBot 的 ISO（如果更想重装）：`MengOS-0.0.1-dev.62-amd64.iso`（1.8G，SHA256 `b56161909321a56bc409f3086b1cb6020d98f4c7717d2278dce04dde142f9a05`，build-iso run#62）。
 
@@ -91,22 +105,32 @@ T18 的验收方式：**只需更新 deb**——在 MengOS 里先跑 `mengos-upd
 - `gh pr merge` 之前发现 `rust/Cargo.lock` 被本地 `cargo clippy` 改写了（`Locking 101 packages to latest compatible versions`），已用 `git checkout -- rust/Cargo.lock` 还原，没有提交进仓库。
 - 分支名按任务书改成 `task/T18-botd`：GitHub 不允许改 PR 的 head 分支，所以关掉 PR #18，从新分支开 PR #19（代码内容完全相同）。
 - 任务书要求 T18 的提交信息是 `feat(bot): feather-botd service and featherbot CLI`，用 `gh pr merge --squash --subject "…"` 让 main 上的 squash 提交标题与要求完全一致。
+- T19 第一次推送直接 14 个编译错误（全是照着 CI 原文一个个修的，没有猜）：`error[E0433]: cannot find module or crate 'gio'`（要用 `gtk` 重新导出的 `gio`，补 `use gtk::gio;`）、`Job::Clear` 的字段写成 `id` 而定义里叫 `bot_id`、`error[E0382]: borrow of moved value`（两个对话框把控件 move 进闭包后又在后面 `grab_focus()`，改成 clone 一份进闭包）、`error[E0277]: the size for values of type 'str' cannot be known`（`variant.get::<String>()` 换成 `variant.str()` 拿 `&str`）。
+- T19 的图标名第一次写的是 `internet-chat`，CI 的图标检查直接 `MISSING: internet-chat` 并 exit 1——查 Debian trixie 的 Adwaita 与 elementary-xfce 文件清单后，换成两个主题都有的 `dialog-information-symbolic`（对话气泡造型）才通过。
+- T19 第一版截图暴露了一个真 bug：空状态提示「还没有和「助手」聊过…」在发出消息后仍然挂在消息列表最上面（`append_message` 只追加不清理）。改成第一条消息/错误进来时按 `empty-hint` 这个 CSS class 把旧提示摘掉；同时给冒烟用的假模型加 2.5 秒延迟，多截一张 `shot-bot-waiting.png`，把「正在等待模型回复…」和变灰的发送按钮拍下来当证据。
+- T19 期间本地 `cargo metadata --offline` 又改写了 `rust/Cargo.lock`（本地镜像里能解析出 `base64 0.23`、`cookie 0.18` 这类版本），已 `git checkout -- rust/Cargo.lock` 还原。仓库里那份 lock 是 CI 生成的老版本（T17 之后连 `ureq` 都不在里面），因为 CI 不用 `--locked`，所以不影响构建。
 
 ## 下一步要执行的命令
 
-第三批第一段（T17、T18）已全部完成并合并。**现在等用户验收 T18**：用户回复「T18 通过」之后才开始第二段（T19 → T20 → T21）。
+第三批已经做到 **T19**（T17、T18、T19 全部合并进 main）。按用户的安排继续往下做 **T20：公共群聊 + 每个 Bot 指定模型**（分支 `task/T20-group`），验收仍按用户要求集中到最后一起做。
 
 1. 在 MengOS 里更新（不用重下 ISO）：先 `mengos-update-terminal`，再 `mengos-update`，应看到 feather-terminal 与 featherbot 两个包的版本
 2. 对当前已登录的会话手动启动一次后台服务：`systemctl --user start feather-botd`
-3. 按任务书 T18 的 A0–A11 逐条检查（A6/A7 需要你自己的真实 Key；**Key 不要发给任何人**）
+3. 按任务书 T19 的 A0–A9 逐条检查（A2/A3/A7 需要你自己的真实 Key；**Key 不要发给任何人**）
+4. 想要桌面图标就按「当前任务」那段的 `cp` 命令复制一次（`/etc/skel/Desktop` 只对新用户生效）
 
 ```powershell
-# 在 MengOS 里更新（不用下 ISO），然后启动后台服务并看状态
+# 在 MengOS 里更新（不用下 ISO），然后启动后台服务、看状态，再打开 FeatherBot 窗口
 mengos-update-terminal
 mengos-update
 systemctl --user start feather-botd
 featherbot status
+featherbot-gui &
 
-# 本地：取 T18 的 bot-smoke 日志（里面有两段任务书要求的文字）
-gh api repos/zemeng5208/MengOS/actions/jobs/141347129226/logs > D:\MengOS\tmp\ci\t18-bot-smoke-final.log
+# 把 FeatherBot 图标放到桌面（中文桌面目录是 ~/桌面，英文是 ~/Desktop）
+cp /usr/share/applications/mengos-featherbot.desktop ~/桌面/
+chmod +x ~/桌面/mengos-featherbot.desktop
+
+# 本地：取 T19 的 gui-smoke 截图（5 张 PNG，含 shot-bot.png 与 shot-bot-disabled.png）
+gh run download 46882964160 -n gui-smoke -D D:\MengOS\tmp\ci\t19-shots
 ```

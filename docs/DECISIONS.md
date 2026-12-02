@@ -104,3 +104,14 @@
 | 2026-11-29 | postinst 里用 `systemctl --global enable feather-botd.service`（对以后登录的用户生效），当前已登录的会话要用户手动 `systemctl --user start feather-botd` | 任务书 T18 第 5 条原话；这条命令也写进了验收清单 A1 |
 | 2026-11-29 | `bot-smoke` 用真实默认目录（不设 `MENGOS_FEATHERBOT_*`），最后一步才 grep 假 Key | 只有走默认目录，第一部分第 2 条第 5 点那条 `grep ~/.local/share/mengos ~/.cache` 才真的证明「Key 不进数据目录和缓存」 |
 | 2026-11-29 | 集成测试用环境变量把 socket/配置/数据指到临时目录 | 不污染 CI 的 HOME，也不和 `bot-smoke` 的真实目录互相干扰 |
+
+## T19（2026-12-02）：FeatherBot 独立窗口
+
+| 日期 | 决定 | 原因 |
+|---|---|---|
+| 2026-12-02 | `featherbot-gui` 打进 `featherbot` 的 deb：`cargo-deb` 的 assets 直接指向 `target/release/featherbot-gui`，所以 CI 在 `cargo deb` 之前必须先 `cargo build --release -p feather-bot-ui`（`rust.yml` 的 publish-deb、`build-iso.yml` 的 build-deb 都加了这一步） | 任务书 T19 第 1 条要求「打包进 featherbot deb」；一个包一次装完，不用再对齐两个 deb 的版本号 |
+| 2026-12-02 | 桌面图标用 `dialog-information-symbolic`（Adwaita 与 elementary-xfce 都有）；最初选的 `internet-chat` 在 trixie 的图标主题里不存在 | 任务书 T19 第 1 条要求「图标名由 CI 核实存在」；CI 的 `find /usr/share/icons` 实测 `MISSING: internet-chat` 后换名，FeatherTerminal 的 `utilities-terminal` 是同样的做法 |
+| 2026-12-02 | FeatherBot 窗口的 GTK 依赖写 `features = ["v4_12"]` | `CssProvider::load_from_string` 在 gtk4-rs 0.11.5 里被 `v4_12` 门控；工作区里 `vte4` 会带起 `gtk_v4_18`，此时 `load_from_data` 是 deprecated，CI 的 `-D warnings` 会当成错误 |
+| 2026-12-02 | 私聊按「一次往返」渲染：点发送后先只显示「正在等待模型回复…」，`send_message` 返回后把用户消息与 Bot 回复一起插进列表；失败时重新拉一遍 botd 里的记录，再插红色系统行 | 任务书 T19 第 5 条只要求等待提示与错误行；botd 在调模型前已把用户消息落盘，失败后重拉能保证「界面显示 = 磁盘上真有的」，不会出现假消息 |
+| 2026-12-02 | 老用户桌面上不会自动出现 FeatherBot 图标（hook 只写 `/etc/skel/Desktop`），验收时从菜单启动或手动 `cp` 一次 | 任务书 T19 第 1 条要求「与 FeatherTerminal 相同的方式」；不为 T19 单独写用户级脚本，避免和以后的任务冲突 |
+| 2026-12-02 | 任务书的配色是「建议」：实际用了主色 `#7B6CF6`、浅背景 `#F7F6FB`、文字 `#26243A`；强调色 `#F4B89A` 只在 CSS 顶部登记、暂未使用 | 第三批第一部分第 4 条原文是「建议」；当前界面靠主色 + 浅背景 + 醒目的黄色网关提示条已经够用，等 T20 群聊页有需要强调的元素再启用，不为了用色而用色 |
