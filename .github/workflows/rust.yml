@@ -4,9 +4,9 @@ on:
   # 这样一次 PR 推送不会同时触发 push 与 pull_request 两份运行。
   push:
     branches: [main]
-    paths: ["rust/**", ".github/workflows/rust.yml"]
+    paths: ["rust/**", "scripts/check-bot-window.py", ".github/workflows/rust.yml"]
   pull_request:
-    paths: ["rust/**", ".github/workflows/rust.yml"]
+    paths: ["rust/**", "scripts/check-bot-window.py", ".github/workflows/rust.yml"]
   workflow_dispatch:
 
 env:
@@ -85,7 +85,7 @@ jobs:
           apt-get update
           apt-get install -y libgtk-4-dev libvte-2.91-gtk4-dev pkg-config \
             xvfb xauth imagemagick xdotool dbus-x11 fonts-noto-cjk zsh openbox \
-            adwaita-icon-theme elementary-xfce-icon-theme python3 xclip
+            adwaita-icon-theme elementary-xfce-icon-theme python3 python3-gi gir1.2-atspi-2.0 at-spi2-core xclip
       - name: 检查侧栏图标在图标主题里是否存在
         run: |
           set -u
@@ -212,7 +212,7 @@ jobs:
       - name: FeatherBot 窗口冒烟（假模型 + feather-botd + 窗口截图）
         run: |
           export GSK_RENDERER=cairo
-          export NO_AT_BRIDGE=1
+          export GTK_A11Y=atspi
           export GDK_BACKEND=x11
           # 假模型服务：和 bot-smoke 里那个一样，不访问任何真实模型
           cat > /tmp/fake_model.py <<'PY'
@@ -247,7 +247,7 @@ jobs:
           sleep 1
           export XDG_RUNTIME_DIR=/tmp/xdg-runtime-bot-gui
           rm -rf ~/.config/mengos ~/.local/share/mengos "$XDG_RUNTIME_DIR"
-          mkdir -p "$XDG_RUNTIME_DIR"
+          mkdir -p -m 700 "$XDG_RUNTIME_DIR"
           SOCKET="$XDG_RUNTIME_DIR/mengos/featherbot.sock"
           BIN=./target/release
           "$BIN/feather-botd" >/tmp/botd-gui.log 2>&1 &
@@ -268,7 +268,7 @@ jobs:
           printf 'y\n' | "$BIN/featherbot" enable
           "$BIN/featherbot" status
           "$BIN/featherbot" bots
-          xvfb-run -a -s "-screen 0 1280x800x24" bash -euc '
+          xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- bash -euc '
             openbox &
             sleep 2
             ./target/release/featherbot-gui >bot-gui.log 2>&1 &
@@ -279,7 +279,7 @@ jobs:
               cat bot-gui.log || true
               exit 1
             fi
-            WIN=$(xdotool search --sync --name "FeatherBot" | head -n1)
+            WIN=$(timeout 10 xdotool search --sync --name "FeatherBot" | head -n1)
             echo "找到窗口：$WIN"
             xdotool windowactivate --sync "$WIN" || xdotool windowfocus --sync "$WIN" || true
             sleep 2
@@ -295,6 +295,15 @@ jobs:
             import -window root shot-bot-waiting.png
             sleep 9
             import -window root shot-bot.png
+            # T19 A6：保持当前窗口打开，CLI 停用后在原窗口再次发送。
+            /usr/bin/python3 ../scripts/check-bot-window.py ready "$APP" "$WIN"
+            ./target/release/featherbot disable
+            ./target/release/featherbot status
+            printf "停用后验证" | xclip -selection clipboard
+            xdotool key --clearmodifiers ctrl+v
+            xdotool key --clearmodifiers ctrl+Return
+            /usr/bin/python3 ../scripts/check-bot-window.py disabled "$APP" "$WIN"
+            import -window root shot-bot-disabled.png
             kill "$APP" || true
             echo "== FeatherBot 窗口自己的输出 =="
             cat bot-gui.log || true
@@ -302,27 +311,11 @@ jobs:
           echo "== 窗口发出去的消息（用命令行核对 botd 里真的存下了）=="
           "$BIN/featherbot" history --bot 助手 > /tmp/history-gui.txt
           cat /tmp/history-gui.txt
-          grep -q "你好" /tmp/history-gui.txt
-          grep -q "这是来自测试服务的回复" /tmp/history-gui.txt
-          echo "OK：窗口里的对话真的进了 botd"
-          echo "== 停用网关，再开一次窗口（截图里应当有黄色提示条）=="
-          "$BIN/featherbot" disable
-          "$BIN/featherbot" status
-          xvfb-run -a -s "-screen 0 1280x800x24" bash -euc '
-            openbox &
-            sleep 2
-            ./target/release/featherbot-gui >bot-gui-disabled.log 2>&1 &
-            APP=$!
-            sleep 12
-            if ! kill -0 "$APP" 2>/dev/null; then
-              echo "ERROR: 停用网关后 featherbot-gui 在 12 秒内退出了"
-              cat bot-gui-disabled.log || true
-              exit 1
-            fi
-            import -window root shot-bot-disabled.png
-            kill "$APP" || true
-            cat bot-gui-disabled.log || true
-          '
+          grep -q "  我：你好$" /tmp/history-gui.txt
+          grep -q "  Bot：这是来自测试服务的回复$" /tmp/history-gui.txt
+          grep -q "  我：停用后验证$" /tmp/history-gui.txt
+          test "$(wc -l < /tmp/history-gui.txt)" -eq 3
+          echo "OK：两条用户消息，只有启用网关时收到一条 Bot 回复"
           kill "$BOTD" "$FAKE" 2>/dev/null || true
           ls -l shot-bot-start.png shot-bot-typed.png shot-bot-waiting.png shot-bot.png shot-bot-disabled.png
       - name: 上传截图
