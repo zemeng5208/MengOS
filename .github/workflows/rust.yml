@@ -93,7 +93,7 @@ jobs:
           for icon in document-edit-symbolic network-wired-symbolic folder-symbolic \
                       dialog-information-symbolic avatar-default-symbolic dialog-password-symbolic \
                       text-x-generic-symbolic \
-                      internet-chat view-more-symbolic; do
+                      view-more-symbolic; do
             hits=$(find /usr/share/icons -type f \( -name "${icon}.svg" -o -name "${icon}.png" \) 2>/dev/null | head -n 3)
             if [ -z "$hits" ]; then
               echo "MISSING: $icon"
@@ -401,7 +401,7 @@ jobs:
           echo "== 桌面文件内容（T19 要求 Icon 名字在 CI 里核对过）=="
           cat /usr/share/applications/mengos-featherbot.desktop
           grep -q '^Exec=featherbot-gui$' /usr/share/applications/mengos-featherbot.desktop
-          grep -q '^Icon=internet-chat$' /usr/share/applications/mengos-featherbot.desktop
+          grep -q '^Icon=dialog-information-symbolic$' /usr/share/applications/mengos-featherbot.desktop
           echo "== deb 的依赖里应当有 GTK4（featherbot-gui 用得到）=="
           dpkg-deb -f target/debian/featherbot_latest_amd64.deb Depends
           echo "== postinst 是否把用户服务设成默认启动 =="
