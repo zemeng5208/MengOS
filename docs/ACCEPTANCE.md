@@ -11,10 +11,14 @@
 | GUI 基线 | 已查看主线截图。私聊两侧分别有「你好」和测试服务回复，显示输入 7、输出 3。等待时发送变灰，右栏显示第四批占位。停用截图是重新启动窗口后取得的。 | [GUI 截图包](https://github.com/zemeng5208/MengOS/actions/runs/46882964160/artifacts/15605280019) |
 | ISO 与包清单 | 主线 dev.67 ISO 构建成功，包清单包含 `feather-terminal` 和 `featherbot`，都是 `0.0.1+67`。ISO 和更新源使用各自的运行号。 | [ISO #67](https://github.com/zemeng5208/MengOS/actions/runs/46882963980) · [快照的软件包检查](https://github.com/zemeng5208/MengOS/actions/runs/46885934136) |
 
+### P0 补充验证
+
+PR #21 的候选双包为 `0.0.1+69`，主线更新源基线为 `0.0.1+74`。在 Debian 13 的隔离 APT 状态中用真实包模拟安装，从 +74 选择候选包时显示两项降级，回到 +74 时显示两项升级，两次都是零移除。离线验证也确认候选包的 systemd 用户服务已注册，两个桌面启动器指向可执行程序。VMware 中的实际更新、重新登录自启和真实模型对话仍需按下表回填。[候选双包](https://github.com/zemeng5208/MengOS/actions/runs/46916960154/artifacts/15623524574)
+
 ## 选择验收版本
 
 - **复查发布基线**：现有 MengOS 可以更新 deb。首次安装、BIOS/UEFI、安装器和新用户桌面图标使用 V1–V3 的 ISO。记录实际包版本和 ISO 文件名。`dev-latest` 会随主线构建更新。
-- **验证本次修复**：在本次 PR 的 Checks 打开成功的 `build-iso` 运行，下载较小的 `mengos-deb`。解压到空目录并传入测试虚拟机，在该目录运行 `sudo apt install ./feather-terminal*.deb ./featherbot*.deb`，关闭旧窗口并运行 `systemctl --user restart feather-botd`。记录 `dpkg-query -W feather-terminal featherbot` 的输出，用这组包复核 T19 A6。此步应在 A0 更新之后，否则更新脚本会把候选包换回主线版本。
+- **验证本次修复**：从 [PR #21 的构建](https://github.com/zemeng5208/MengOS/actions/runs/46916960154) 下载较小的 `mengos-deb`。解压到空目录并传入测试虚拟机，在该目录运行 `sudo apt install ./feather-terminal*.deb ./featherbot*.deb`，关闭旧窗口并运行 `systemctl --user restart feather-botd`。记录 `dpkg-query -W feather-terminal featherbot` 的输出，用这组包复核 T19 A6。此步应在 A0 更新之后，否则更新脚本会把候选包换回主线版本。
 - **本次回归**：保持同一个 FeatherBot 窗口打开，从 CLI 停用网关，再在窗口发送。黄色网关条、红色失败原因和恢复可用的输入区都应出现，历史中应当保留用户这句话。损坏 Key 文件的自动回归使用仓库约定的测试值，核对备份提示和调试输出均无文件原文。
 
 ## T3–T16 集中验收
@@ -103,4 +107,4 @@ unset prefix
 | P2，接 T21 | T22 第三批收尾 | 同步 README、中文手册、进度与决策。用一张新 ISO 核对 SHA256、包清单、首次登录的两个图标、默认禁用和真实对话。 |
 | P2，接 T22 | T23 视觉可行性报告 | 在 Xfce / xfwm4 / VMware 条件下逐项评估至少 12 个设计元素，标出冲突、许可证、成本和待决定项，提交报告供用户选择。第四批再排 FeatherVault（KeePassXC）和共享 GUI 工作区。 |
 
-另外，当前 `rust/Cargo.lock` 缺少第三批的 crate，工作流会在构建时重新解析依赖。建议在下一次动依赖前用项目锁定的工具链刷新并提交锁文件，以 `cargo test --workspace --locked` 和构建后锁文件无变更作为完成条件。[工作区](../rust/Cargo.toml) · [依赖锁文件](../rust/Cargo.lock)
+T20 开发分支已用 Rust 1.100.0 补齐五个 workspace crate 的依赖锁。CI 使用 `cargo test --workspace --locked`，并检查构建后锁文件无变更。[工作区](../rust/Cargo.toml) · [依赖锁文件](../rust/Cargo.lock)
