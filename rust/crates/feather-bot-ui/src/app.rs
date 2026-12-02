@@ -1051,6 +1051,7 @@ fn render_messages(app: &Rc<App>, messages: &[StoredMessage]) {
         hint.set_wrap(true);
         hint.set_xalign(0.0);
         hint.add_css_class("meta");
+        hint.add_css_class("empty-hint");
         app.chat_box.append(&hint);
         return;
     }
@@ -1060,8 +1061,20 @@ fn render_messages(app: &Rc<App>, messages: &[StoredMessage]) {
     scroll_to_bottom(app);
 }
 
+/// 有消息进来时，把「还没有聊过」那句空状态提示去掉。
+fn clear_empty_hint(app: &Rc<App>) {
+    let mut child = app.chat_box.first_child();
+    while let Some(widget) = child {
+        child = widget.next_sibling();
+        if widget.has_css_class("empty-hint") {
+            widget.unparent();
+        }
+    }
+}
+
 /// 往消息列表末尾加一条消息。
 fn append_message(app: &Rc<App>, message: &StoredMessage) {
+    clear_empty_hint(app);
     let now = featherbot::text::now_epoch();
     let offset = featherbot::text::local_offset_minutes();
     let row = display::message_row(message, now, offset);

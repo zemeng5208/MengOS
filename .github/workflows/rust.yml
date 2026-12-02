@@ -217,12 +217,15 @@ jobs:
           # 假模型服务：和 bot-smoke 里那个一样，不访问任何真实模型
           cat > /tmp/fake_model.py <<'PY'
           import json
+          import time
           from http.server import BaseHTTPRequestHandler, HTTPServer
 
           class Handler(BaseHTTPRequestHandler):
               def do_POST(self):
                   length = int(self.headers.get("Content-Length", "0"))
                   self.rfile.read(length)
+                  # 故意慢一点：好让截图拍到「正在等待模型回复…」那一行
+                  time.sleep(2.5)
                   out = json.dumps({
                       "model": "test-model",
                       "choices": [{"message": {"role": "assistant", "content": "这是来自测试服务的回复"}}],
@@ -287,7 +290,10 @@ jobs:
             sleep 2
             import -window root shot-bot-typed.png
             xdotool key --clearmodifiers ctrl+Return
-            sleep 8
+            # 假模型故意回得慢，这一张能拍到「正在等待模型回复…」和变灰的输入区
+            sleep 1
+            import -window root shot-bot-waiting.png
+            sleep 9
             import -window root shot-bot.png
             kill "$APP" || true
             echo "== FeatherBot 窗口自己的输出 =="
@@ -318,7 +324,7 @@ jobs:
             cat bot-gui-disabled.log || true
           '
           kill "$BOTD" "$FAKE" 2>/dev/null || true
-          ls -l shot-bot-start.png shot-bot-typed.png shot-bot.png shot-bot-disabled.png
+          ls -l shot-bot-start.png shot-bot-typed.png shot-bot-waiting.png shot-bot.png shot-bot-disabled.png
       - name: 上传截图
         uses: actions/upload-artifact@v4
         with:
@@ -336,6 +342,7 @@ jobs:
             rust/shot-tabs.png
             rust/shot-bot-start.png
             rust/shot-bot-typed.png
+            rust/shot-bot-waiting.png
             rust/shot-bot.png
             rust/shot-bot-disabled.png
           if-no-files-found: error
