@@ -43,17 +43,28 @@
 
 T23 进入文档验收。A1 阅读报告的逐项对照、冲突和阶段表，A2 在本次文档 PR 的 Files changed 中核对两个文件均位于 `docs/`，A3 把 D1–D6 的选择交给任务书作者。旧版实机结果仍按下面的编号补录。[T23 视觉评估](design/VISUAL_ASSESSMENT.md) · [待决定的问题](design/VISUAL_ASSESSMENT.md#需要用户决定的问题)
 
-T22 汇总 T17–T21。仓库主线已合并 T17–T19，主线更新源是 T19 的 `+74`。T20、T21 在各自的 PR 审阅，T22 候选分支从 T21 的 `714e025` 开出。VMware 登录、共享目录和真实模型结果继续按任务卡回填。[集中验收](ACCEPTANCE.md)
+T22 汇总 T17–T21。仓库主线已合并 T17–T19，主线更新源是 T19 的 `+74`。T20、T21 在各自的 PR 审阅，T22 候选分支从 T21 的 `714e025` 开出。dev.76 已接入本机 Ollama 实测。VMware 登录、共享目录和外部模型服务仍待回填。[集中验收](ACCEPTANCE.md)
 
 旧账号兼容性已用 T19 主线包与两套候选包复核。在 Debian 13 的隔离账号目录中，用主线 T19 `+74` 建好两个 Bot、两条私聊和一次用量，分别切换到 T21 候选 `+73` 和 T22 候选 `+74`。两次均保留配置、Bot ID、停用状态、模型覆盖和已有消息，所有原有数据文件的 SHA256 与权限保持一致。每次继续私聊并使用公共群聊后均为 3 次调用，输入 21、输出 9 个 token。重启后私聊、群聊与用量可读回，使用的是回环测试模型。[主线发布包](https://github.com/zemeng5208/MengOS/releases/tag/dev-latest) · [T21 双包](https://github.com/zemeng5208/MengOS/actions/runs/47103246309/artifacts/15716093321) · [T22 双包](https://github.com/zemeng5208/MengOS/actions/runs/47111816413/artifacts/15721844523)
 
 T22 候选包也复验了手册中的预设切换、从文件导入 Key 和 `0600` 权限。单清私聊或群聊保留用量，`clear --all` 取消时保留记录，确认后清除全部对话和用量，保留 Bot、配置及 Key。dev.74 镜像中的窗口菜单提供「清空本对话」，全量清理通过 CLI 操作。[手册](USER_GUIDE_ZH.md#清理历史)
 
+### dev.76 真实模型验收
+
+当前 VMware 验收镜像为 `MengOS-0.0.1-dev.76-amd64.iso`。构建日志记录 933,888 个 2,048 字节扇区，共 1,912,602,624 字节，SHA256 为 `7d1df436ee3affc62261b2237a2efc6458d47e8b87cf55964635e85deb801586`。ISO 内的包清单中，`feather-terminal` 和 `featherbot` 均为 `0.0.1+76`。[下载 dev.76 ISO](https://github.com/zemeng5208/MengOS/actions/runs/47130948508/artifacts/15738611032) · [构建与校验日志](https://github.com/zemeng5208/MengOS/actions/runs/47130948508/job/144342530022)
+
+在 Debian 13 上用 GitHub 构建的两个 `0.0.1+76` 软件包复验，默认 Qwen2.5 3B 正确回答前文关于 Debian 的问题。CLI 广播和点名均由预期的模型回复，5 次调用共输入 248、输出 43 token。另一个账号同时打开终端助手与 FeatherBot，双方对话同步。3 次调用的用量为输入 224、输出 46，随后还复验了翻译和原窗口停用、恢复。记录中分别列出两次较小模型回答不准确的情形。[实测记录与截图](ACCEPTANCE.md#真实-ollama-模型验收) · [修复 PR #27](https://github.com/zemeng5208/MengOS/pull/27)
+
+源码提交 `f84a8954ef66d50160a312e24fbc3b3855affa72` 的 Rust 检查通过 157 项测试及 CLI、GTK 冒烟。已解包并运行的 deb 文件 SHA256 如下。[下载 dev.76 双包](https://github.com/zemeng5208/MengOS/actions/runs/47130948508/artifacts/15734869786) · [Rust 检查](https://github.com/zemeng5208/MengOS/actions/runs/47130948468)
+
+| 文件 | SHA256 |
+|---|---|
+| `feather-terminal_0.0.1+76_amd64.deb` | `2fb43e7704a4c7dd28570807638fbbaba10dbc3fbb01ef45b694967059596f7f` |
+| `featherbot_0.0.1+76_amd64.deb` | `ebc3919eb87e13c2cceb01c173868e5ba41a4ca9b95767e3f847543017b4678d` |
+
 ### 独立窗口清理历史补验
 
-dev.75 的真实 Ollama 私聊与群聊复验发现了免 Key 提示和第二个群成员空回复的问题。修复与分模型结果记在集中验收页。[真实 Ollama 模型验收](ACCEPTANCE.md#真实-ollama-模型验收)
-
-本轮实机请下载 `MengOS-0.0.1-dev.75-amd64.iso`。镜像大小为 1,912,602,624 字节（933,888 个 2,048 字节扇区），SHA256 为 `81f89ad651d69c8a62bba24506ae02a3acac8e7e567d14e7b40515692136433b`。包清单列有 `feather-terminal 0.0.1+75` 和 `featherbot 0.0.1+75`。在临时账号上用新版镜像和此哈希复验下方 A0–A4，再做 H1–H3 可同时覆盖第三批功能和窗口补丁。[下载 dev.75 ISO](https://github.com/zemeng5208/MengOS/actions/runs/47124370017/artifacts/15732726158) · [构建与校验日志](https://github.com/zemeng5208/MengOS/actions/runs/47124370017/job/144318916852)
+上一版清理补丁的验收镜像为 `MengOS-0.0.1-dev.75-amd64.iso`，大小为 1,912,602,624 字节（933,888 个 2,048 字节扇区），SHA256 为 `81f89ad651d69c8a62bba24506ae02a3acac8e7e567d14e7b40515692136433b`。包清单列有 `feather-terminal 0.0.1+75` 和 `featherbot 0.0.1+75`。H1–H3 适用于 dev.75 及之后包含该补丁的候选版。[下载 dev.75 ISO](https://github.com/zemeng5208/MengOS/actions/runs/47124370017/artifacts/15732726158) · [构建与校验日志](https://github.com/zemeng5208/MengOS/actions/runs/47124370017/job/144318916852)
 
 dev.74 之后的修复为 FeatherBot 的「对话菜单」增加「清空全部历史…」。隔离账号双窗口实测中，私聊、群聊共 4 次调用，确认框按 Enter 后原内容可读。再次打开并确认，两个窗口历史清空，个人资料显示 0 次调用，Bot、网关配置和 Key 文件逐字节相同。并发回归验证了模型响应晚于清理时的处理，旧回复与用量均已丢弃。VMware 可按修复 PR 的 H1–H3 复验。[修复 PR #25](https://github.com/zemeng5208/MengOS/pull/25) · [操作手册](USER_GUIDE_ZH.md#清理历史) · [协议](FEATHERBOT_PROTOCOL.md#212-clear_all)
 
@@ -79,7 +90,7 @@ T22 双包与主线 T19 发布包的版本号同为 `0.0.1+74`。以下为 T22 �
 
 | 编号 | 操作与预期结果 | 异常时记录 |
 |---|---|---|
-| A0 | 下载 T22 的 `mengos-iso`，解压后用 PowerShell 运行 `Get-FileHash .\MengOS-*.iso -Algorithm SHA256`，和同目录的 `.sha256` 文件比对。 | ISO 文件名及两个哈希值 |
+| A0 | 下载要验的候选版 `mengos-iso`，解压后用 PowerShell 运行 `Get-FileHash .\MengOS-*.iso -Algorithm SHA256`，和同目录的 `.sha256` 文件比对。 | ISO 文件名及两个哈希值 |
 | A1 | 新建 VMware 虚拟机，挂载该镜像，启动 Live 或安装后登录。桌面应同时有 FeatherTerminal、FeatherBot。 | 桌面截图 |
 | A2 | 用新账号直接运行 `featherbot status`。应显示服务运行中、网关未启用、Key 未设置。 | 状态输出 |
 | A3 | 按中文手册配置实际使用的服务商或本地 Ollama，确认目标主机，发送一条消息。 | 服务商、模型、回复或错误（隐藏 Key） |
@@ -138,6 +149,6 @@ T22 双包与主线 T19 发布包的版本号同为 `0.0.1+74`。以下为 T22 �
 
 ## 下一步
 
-1. 在 T22 候选 ISO 上完成 A0–A4，同时回填 T18–T21 的 VMware 和真实模型结果。反馈时附镜像名、两包版本、任务编号和实际现象。
-2. 测新版窗口时使用单独的 VMware 测试账号，按上面的步骤核对取消、确认和双窗同步。优先修复实测中复现的问题。
-3. 完成 T23 的 A1–A3，把设计选择交给任务书作者，由其安排第四批的 FeatherVault、共享 GUI 工作区和视觉改造任务。
+1. 在 VMware 中用 dev.76 临时账号做 A0–A4，优先核对首次登录的两个图标、服务自启、共享文件夹，以及实际使用的外部模型服务。[VMware 清单](ACCEPTANCE.md)
+2. 在同一测试系统验窗口清理 H1–H3 与双窗同步。记录失败编号、镜像名、两个包版本和具体现象，按复现结果修正。[窗口清理验收](https://github.com/zemeng5208/MengOS/pull/25)
+3. 评审第四批 FeatherVault（KeePassXC）任务卡草稿，确认原生窗口的职责、旧 Key 迁移时机和锁库行为。视觉决定 D1–D6 留待后补。[任务卡草稿 PR #28](https://github.com/zemeng5208/MengOS/pull/28) · [T23 设计取舍](design/VISUAL_ASSESSMENT.md#需要用户决定的问题)

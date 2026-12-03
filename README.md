@@ -6,16 +6,17 @@
 
 本分支是第三批候选版本。可以在 FeatherBot 窗口管理 Bot、私聊或群聊，也可以在 FeatherTerminal 第 4 页继续同一段私聊。第 5 页显示调用次数、token 和耗时。网关默认停用。[中文手册](docs/USER_GUIDE_ZH.md)
 
-截至 2026-12-03，主线已包含 T17–T19。T20 群聊和 T21 终端助手均已通过自动验收，VMware 和真实模型结果待回填。[T20](https://github.com/zemeng5208/MengOS/pull/22) · [T21](https://github.com/zemeng5208/MengOS/pull/23) · [验收清单](docs/ACCEPTANCE.md)
+截至 2026-12-03，主线已包含 T17–T19。dev.76 候选包已接入真实 Ollama，验证了两轮私聊、T20 双模型群聊及 T21 的双窗口同步和用量。VMware 首次登录、共享目录和用户实际使用的外部模型服务仍待实测。[实测结果与截图](docs/ACCEPTANCE.md#真实-ollama-模型验收) · [下一步](docs/STATUS.md#下一步)
 
 ## 如何下载 ISO
 
 | 你要使用的版本 | 下载位置 |
 |---|---|
-| T22 候选镜像，验收整批功能 | [下载 MengOS-0.0.1-dev.74-amd64.iso](https://github.com/zemeng5208/MengOS/actions/runs/47111816413/artifacts/15723887155) · [构建 #74](https://github.com/zemeng5208/MengOS/actions/runs/47111816413) |
+| 当前验收镜像（dev.76），含窗口清理和 Ollama 修复 | [下载 MengOS-0.0.1-dev.76-amd64.iso](https://github.com/zemeng5208/MengOS/actions/runs/47130948508/artifacts/15738611032) · [构建 #76](https://github.com/zemeng5208/MengOS/actions/runs/47130948508/job/144342530022) |
+| T22 原始候选镜像（dev.74） | [下载 MengOS-0.0.1-dev.74-amd64.iso](https://github.com/zemeng5208/MengOS/actions/runs/47111816413/artifacts/15723887155) · [构建 #74](https://github.com/zemeng5208/MengOS/actions/runs/47111816413) |
 | 主线镜像，含已合并功能 | [主线 ISO 构建](https://github.com/zemeng5208/MengOS/actions/workflows/build-iso.yml?query=branch%3Amain) |
 
-T22 镜像大小为 1,910,734,848 字节，SHA256 为 `55019f65d1393e2087e87c56dcb8262deee0811173f827d85d44825cfbe700ae`。将下载的 `mengos-iso` 压缩包解压到空目录，在 Windows PowerShell 执行 `Get-FileHash .\MengOS-*.iso -Algorithm SHA256`，与同目录 `.sha256` 文件核对。两值相同后，把 ISO 挂到新 VMware 虚拟机启动。[T22 验收步骤](docs/STATUS.md#当前任务)
+dev.76 镜像大小为 1,912,602,624 字节，SHA256 为 `7d1df436ee3affc62261b2237a2efc6458d47e8b87cf55964635e85deb801586`。将下载的 `mengos-iso` 压缩包解压到空目录，在 Windows PowerShell 执行 `Get-FileHash .\MengOS-*.iso -Algorithm SHA256`，与同目录 `.sha256` 文件核对。两值相同后，把 ISO 挂到新 VMware 虚拟机启动。[验收步骤 A0–A4](docs/STATUS.md#t22-实机验收)
 
 ## 更新 FeatherTerminal 和 FeatherBot
 
@@ -26,7 +27,7 @@ systemctl --user restart feather-botd
 featherbot status
 ```
 
-验收群聊和终端助手请使用 T22 候选 ISO。已有测试系统也可从同一次构建下载 `mengos-deb`，在空目录解压后运行 `sudo apt install ./feather-terminal*.deb ./featherbot*.deb`，再重启服务与两个窗口。[T22 候选双包](https://github.com/zemeng5208/MengOS/actions/runs/47111816413/artifacts/15721844523)
+已有测试系统可直接下载 dev.76 的 `mengos-deb`。在空目录解压后，运行 `sudo apt install ./feather-terminal*.deb ./featherbot*.deb`，再重启服务与两个窗口。用 `dpkg-query -W feather-terminal featherbot` 确认两包均为 `0.0.1+76`。[dev.76 候选双包](https://github.com/zemeng5208/MengOS/actions/runs/47130948508/artifacts/15734869786)
 
 **如何分辨两个 `+74`**　截至 2026-12-03，`mengos-update` 取到的是 Rust #74 发布的 T19 包，T22 的包来自 build-iso #74。两个构建都显示 `0.0.1+74`。在候选系统运行 `featherbot help | grep group-history` 应能看到群聊命令。下载文件可按构建来源及包的 SHA256 核对。[版本校验](docs/STATUS.md#t22-实机验收)
 
