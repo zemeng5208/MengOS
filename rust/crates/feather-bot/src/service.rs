@@ -386,6 +386,7 @@ fn usage_summary(store: &Store) -> Result<Value, ErrorBody> {
         .map_err(|error| storage_error("读取用量记录失败", &error))?;
     let rows = usage::summarize(&records);
     Ok(json!(protocol::UsageSummaryResult {
+        details: Some(usage::details(&records)),
         total_calls: rows.iter().map(|row| row.calls).sum(),
         total_failures: rows.iter().map(|row| row.failures).sum(),
         total_prompt_tokens: rows.iter().map(|row| row.prompt_tokens).sum(),

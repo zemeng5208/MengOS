@@ -176,9 +176,77 @@ pub fn group_names(group: &str, gids: &[u32]) -> Vec<String> {
     names
 }
 
+/// 缺少服务、旧版协议和真实零值分别显示。
+pub fn usage_text(
+    result: Result<featherbot::protocol::UsageSummaryResult, featherbot::client::ClientError>,
+) -> String {
+    let summary = match result {
+        Ok(summary) => summary,
+        Err(error) if error.kind == "not_running" => {
+            return "未关联（FeatherBot 服务未运行）".into()
+        }
+        Err(error) => return format!("读取 AI 使用统计失败：{}", error.message),
+    };
+    let mut text = format!(
+        "总调用次数 {}（失败 {}）\n输入 token {} · 输出 token {}",
+        summary.total_calls,
+        summary.total_failures,
+        summary.total_prompt_tokens,
+        summary.total_completion_tokens
+    );
+    if let Some(details) = summary.details {
+        let latency = details
+            .avg_latency_ms
+            .map_or_else(|| "暂无".into(), |ms| format!("{ms} ms"));
+        text.push_str(&format!(
+            "\n供应商未返回 token：{} 次\n平均耗时 {}\n最常用 Bot {}\n最常用模型 {}",
+            details.missing_usage_calls,
+            latency,
+            details.top_bot.as_deref().unwrap_or("暂无"),
+            details.top_model.as_deref().unwrap_or("暂无")
+        ));
+    } else {
+        text.push_str("\n当前服务版本未提供缺失用量次数、总体平均耗时和使用排名。");
+    }
+    text
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn profile_formats_reported_counts_and_unreported_usage_separately() {
+        use featherbot::protocol::UsageSummaryResult;
+        use featherbot::usage::UsageDetails;
+        let mut summary = UsageSummaryResult {
+            rows: vec![],
+            total_calls: 3,
+            total_failures: 1,
+            total_prompt_tokens: 7,
+            total_completion_tokens: 0,
+            details: None,
+        };
+        assert!(usage_text(Ok(summary.clone())).contains("当前服务版本未提供"));
+        summary.details = Some(UsageDetails {
+            missing_usage_calls: 1,
+            avg_latency_ms: Some(15),
+            top_bot: Some("助手".into()),
+            top_model: Some("model-a".into()),
+        });
+        assert_eq!(usage_text(Ok(summary)), "总调用次数 3（失败 1）\n输入 token 7 · 输出 token 0\n供应商未返回 token：1 次\n平均耗时 15 ms\n最常用 Bot 助手\n最常用模型 model-a");
+    }
+
+    #[test]
+    fn offline_profile_does_not_claim_zero_usage() {
+        assert_eq!(
+            usage_text(Err(featherbot::client::ClientError {
+                kind: "not_running".into(),
+                message: "socket 不可用".into()
+            })),
+            "未关联（FeatherBot 服务未运行）"
+        );
+    }
 
     const ZSH_HISTORY: &str = include_str!("../../../tests/fixtures/zsh-history.txt");
     const PROC_UPTIME: &str = include_str!("../../../tests/fixtures/proc-uptime.txt");

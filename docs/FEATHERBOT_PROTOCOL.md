@@ -256,8 +256,11 @@
 响应：
 
 ```json
-{"v":1,"id":"r13","ok":true,"result":{"rows":[{"bot_id":"0b6f…","bot_name":"助手","model":"deepseek-chat","calls":2,"failures":0,"prompt_tokens":28,"completion_tokens":21,"avg_latency_ms":1300}],"total_calls":2,"total_failures":0,"total_prompt_tokens":28,"total_completion_tokens":21}}
+{"v":1,"id":"r13","ok":true,"result":{"rows":[{"bot_id":"0b6f…","bot_name":"助手","model":"deepseek-chat","calls":2,"failures":0,"prompt_tokens":28,"completion_tokens":21,"avg_latency_ms":1300}],"total_calls":2,"total_failures":0,"total_prompt_tokens":28,"total_completion_tokens":21,"details":{"missing_usage_calls":0,"avg_latency_ms":1300,"top_bot":"助手","top_model":"deepseek-chat"}}}
 ```
+
+
+`details` 自 T21 起返回。平均耗时按所有调用逐次计算；没有调用时为 `null`。成功回复缺少任一 token 计数时计入 `missing_usage_calls`，真实的零计数保留。最常用 Bot 按 ID 跨模型合计并显示最近的名字，模型跨 Bot 合计，并列时取排序最前的 ID 或模型名。旧版服务只返回原有汇总字段。
 
 ### 2.14 `get_config`
 

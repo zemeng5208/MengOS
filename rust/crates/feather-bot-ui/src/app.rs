@@ -30,9 +30,54 @@ const CSS: &str = include_str!("../assets/featherbot.css");
 
 /// 启动窗口。
 pub fn run() {
-    let application = gtk::Application::new(Some("com.mengos.FeatherBot"), Default::default());
+    let application = gtk::Application::new(
+        Some("com.mengos.FeatherBot"),
+        gio::ApplicationFlags::HANDLES_COMMAND_LINE,
+    );
+    application.add_main_option(
+        "settings",
+        0.into(),
+        glib::OptionFlags::NONE,
+        glib::OptionArg::None,
+        "打开模型网关设置",
+        None,
+    );
+    application.add_main_option(
+        "bot",
+        0.into(),
+        glib::OptionFlags::NONE,
+        glib::OptionArg::String,
+        "打开指定 Bot 的私聊",
+        Some("ID"),
+    );
     application.connect_startup(|_| install_css());
-    application.connect_activate(build_window);
+    application.connect_activate(|app| {
+        if let Some(window) = app.active_window() {
+            window.present();
+        } else {
+            build_window(app);
+        }
+    });
+    application.connect_command_line(|app, command| {
+        app.activate();
+        let window = app
+            .windows()
+            .into_iter()
+            .find_map(|w| w.downcast::<gtk::ApplicationWindow>().ok());
+        if let Some(window) = window {
+            let options = command.options_dict();
+            if options.contains("settings") {
+                let _ = gtk::prelude::WidgetExt::activate_action(&window, "win.settings", None);
+            } else if let Ok(Some(id)) = options.lookup::<String>("bot") {
+                let _ = gtk::prelude::WidgetExt::activate_action(
+                    &window,
+                    "win.open-bot",
+                    Some(&id.to_variant()),
+                );
+            }
+        }
+        glib::ExitCode::SUCCESS
+    });
     application.run();
 }
 
@@ -55,6 +100,10 @@ enum Job {
     Refresh,
     /// 只要状态（保存配置、设置 Key 之后刷新提示条用）
     Status,
+    OpenSettings,
+    PollMessages {
+        bot_id: String,
+    },
     /// 读某个 Bot 的私聊记录
     LoadMessages {
         bot_id: String,
@@ -106,6 +155,11 @@ enum Job {
 /// 后台线程送回主线程的结果。
 enum Update {
     Status(StatusResult),
+    ShowSettings,
+    Polled {
+        bot_id: String,
+        messages: Option<Vec<StoredMessage>>,
+    },
     Bots(Vec<Bot>),
     Messages {
         bot_id: String,
@@ -154,6 +208,9 @@ struct State {
     current: Option<String>,
     status: Option<StatusResult>,
     sending: bool,
+    polling_private: bool,
+    private_history: Vec<StoredMessage>,
+    requested_bot: Option<String>,
     group: group::State,
     drafts: HashMap<String, String>,
 }
@@ -483,10 +540,18 @@ fn wire_actions(app: &Rc<App>) {
     let settings = gio::SimpleAction::new("settings", None);
     {
         let app = app.clone();
-        settings.connect_activate(move |_, _| open_settings_dialog(&app));
+        settings.connect_activate(move |_, _| app.send(Job::OpenSettings));
     }
     app.window.add_action(&settings);
 
+    let open_bot = string_action("open-bot", {
+        let app = app.clone();
+        move |id| {
+            app.state.borrow_mut().requested_bot = Some(id.to_owned());
+            app.send(Job::Refresh);
+        }
+    });
+    app.window.add_action(&open_bot);
     let edit = string_action("edit-bot", {
         let app = app.clone();
         move |id| {
@@ -638,6 +703,18 @@ fn send_current(app: &Rc<App>) {
     }
 }
 
+/// 同一窗口只有一个历史读取在排队。用户发送、清空和读取按同一后台队列顺序执行。
+fn poll_private(app: &Rc<App>) {
+    let mut state = app.state.borrow_mut();
+    if state.polling_private || state.sending {
+        return;
+    }
+    if let Some(id) = state.current.clone().filter(|id| id != group::ID) {
+        state.polling_private = true;
+        app.send(Job::PollMessages { bot_id: id });
+    }
+}
+
 /// 后台线程：一条一条地执行 `Job`，结果通过 `async-channel` 送回主线程。
 fn spawn_worker(paths: Paths) -> (mpsc::Sender<Job>, async_channel::Receiver<Update>) {
     let (job_sender, job_receiver) = mpsc::channel::<Job>();
@@ -679,6 +756,11 @@ fn bots_update(paths: &Paths) -> Update {
 /// 在后台线程里执行一条请求（返回要送回主线程的结果）。
 fn execute(paths: &Paths, job: Job) -> Vec<Update> {
     match job {
+        Job::OpenSettings => vec![status_update(paths), Update::ShowSettings],
+        Job::PollMessages { bot_id } => {
+            let messages = client::messages(paths, &display::conversation_id_for(&bot_id)).ok();
+            vec![Update::Polled { bot_id, messages }]
+        }
         Job::Status => vec![status_update(paths)],
         Job::Refresh => vec![status_update(paths), bots_update(paths)],
         Job::LoadMessages { bot_id } => {
@@ -883,6 +965,15 @@ fn start_update_loop(app: Rc<App>, updates: async_channel::Receiver<Update>) {
 /// 把一条结果应用到界面上。
 fn apply(app: &Rc<App>, update: Update) {
     match update {
+        Update::ShowSettings => open_settings_dialog(app),
+        Update::Polled { bot_id, messages } => {
+            app.state.borrow_mut().polling_private = false;
+            if let Some(messages) = messages.filter(|history| {
+                is_current(app, &bot_id) && *history != app.state.borrow().private_history
+            }) {
+                render_messages(app, &messages);
+            }
+        }
         Update::Status(status) => {
             app.banner.set_visible(!status.enabled);
             app.state.borrow_mut().status = Some(status);
@@ -900,6 +991,12 @@ fn apply(app: &Rc<App>, update: Update) {
                 if !still_there && state.current.as_deref() != Some(group::ID) {
                     state.current = state.bots.first().map(|bot| bot.id.clone());
                 }
+            }
+            let requested = app.state.borrow_mut().requested_bot.take();
+            if let Some(id) =
+                requested.filter(|id| app.state.borrow().bots.iter().any(|bot| &bot.id == id))
+            {
+                select_chat(app, &id);
             }
             render_bots(app);
             let current = app.state.borrow().current.clone();
@@ -925,6 +1022,10 @@ fn apply(app: &Rc<App>, update: Update) {
             if is_current(app, &bot_id) {
                 append_message(app, &result.user);
                 append_message(app, &result.reply);
+                app.state
+                    .borrow_mut()
+                    .private_history
+                    .extend([result.user, result.reply]);
                 scroll_to_bottom(app);
             }
         }
@@ -1122,6 +1223,9 @@ fn render_header(app: &Rc<App>) {
 
 /// 用一批消息重画消息列表。
 fn render_messages(app: &Rc<App>, messages: &[StoredMessage]) {
+    if !is_current(app, group::ID) {
+        app.state.borrow_mut().private_history = messages.to_vec();
+    }
     while let Some(child) = app.chat_box.first_child() {
         child.unparent();
     }

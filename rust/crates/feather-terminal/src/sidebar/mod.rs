@@ -139,6 +139,7 @@ impl Sidebar {
             let button = gtk::ToggleButton::new();
             button.set_child(Some(&gtk::Image::from_icon_name(module.icon)));
             button.set_tooltip_text(Some(module.title));
+            button.update_property(&[gtk::accessible::Property::Label(module.title)]);
             button.set_active(index == 0);
             button_row.append(&button);
 
@@ -200,7 +201,10 @@ impl Sidebar {
     /// 而点击「已经按下的那个按钮」不会触发 `toggled`，这时也要把焦点还给终端。
     pub fn connect_page_activated<F: Fn() + 'static>(&self, callback: F) {
         let callback = Rc::new(callback);
-        for button in &self.buttons {
+        for (module, button) in self.modules.iter().zip(&self.buttons) {
+            if module.id == assistant::ID {
+                continue;
+            }
             let callback = Rc::clone(&callback);
             let gesture = gtk::GestureClick::new();
             gesture.set_propagation_phase(gtk::PropagationPhase::Capture);

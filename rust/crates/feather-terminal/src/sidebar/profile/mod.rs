@@ -23,7 +23,6 @@ pub const ICON: &str = "avatar-default-symbolic";
 
 const COMMAND_NOTE: &str = "只统计命令名称，不显示参数。数据只在本机读取，不上传。";
 const NO_HISTORY: &str = "暂无历史记录";
-const AI_STATE: &str = "未关联（FeatherBot 尚未实现）";
 
 struct ProfileState {
     root: gtk::Box,
@@ -37,6 +36,7 @@ struct ProfileState {
     shell: gtk::Label,
     version: gtk::Label,
     uptime: gtk::Label,
+    ai_usage: gtk::Label,
     commands_box: gtk::Box,
     commands_note: gtk::Label,
 }
@@ -78,6 +78,14 @@ pub fn build() -> PageView {
 
     let content = gtk::Box::new(gtk::Orientation::Vertical, 4);
 
+    content.append(&section_header("AI 使用统计"));
+    let ai_usage = gtk::Label::new(Some("正在读取…"));
+    ai_usage.set_xalign(0.0);
+    ai_usage.set_selectable(true);
+    ai_usage.set_wrap(true);
+    ai_usage.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+    content.append(&ai_usage);
+
     content.append(&section_header("账户"));
     let username = gtk::Label::new(Some("…"));
     content.append(&info_row("用户名", &username));
@@ -109,13 +117,6 @@ pub fn build() -> PageView {
     let commands_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
     content.append(&commands_box);
 
-    content.append(&section_header("AI 使用统计"));
-    let ai_label = gtk::Label::new(Some(AI_STATE));
-    ai_label.set_xalign(0.0);
-    ai_label.set_wrap(true);
-    ai_label.add_css_class("dim-label");
-    content.append(&ai_label);
-
     let scroller = gtk::ScrolledWindow::new();
     scroller.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
     scroller.set_child(Some(&content));
@@ -134,6 +135,7 @@ pub fn build() -> PageView {
         shell,
         version,
         uptime,
+        ai_usage,
         commands_box,
         commands_note,
     });
@@ -142,11 +144,11 @@ pub fn build() -> PageView {
     let status_for_button = status_label.clone();
     refresh_button.connect_clicked(move |_| refresh(&state_for_button, &status_for_button));
 
-    // 页面一建出来就读一次（后台线程，不阻塞界面）
-    let state_for_first = Rc::clone(&state);
-    let status_for_first = status_label.clone();
-    glib::idle_add_local_once(move || {
-        refresh(&state_for_first, &status_for_first);
+    let weak = Rc::downgrade(&state);
+    state.root.connect_map(move |_| {
+        if let Some(state) = weak.upgrade() {
+            refresh(&state, &status_label);
+        }
     });
 
     let on_dir_changed: super::DirCallback = Rc::new(|_| {});
@@ -203,6 +205,7 @@ fn apply(state: &Rc<ProfileState>, profile: collector::Profile) {
     state.shell.set_text(&profile.shell);
     state.version.set_text(&profile.version);
     state.uptime.set_text(&profile.uptime);
+    state.ai_usage.set_text(&profile.ai_usage);
 
     while let Some(child) = state.commands_box.first_child() {
         state.commands_box.remove(&child);

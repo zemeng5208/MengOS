@@ -251,6 +251,14 @@ fn build_ui(application: &gtk::Application) {
     for action in actions.all() {
         window.add_action(action);
     }
+    let focus = gio::SimpleAction::new("focus-terminal", None);
+    let weak = Rc::downgrade(&state);
+    focus.connect_activate(move |_, _| {
+        if let Some(state) = weak.upgrade() {
+            focus_current_terminal(&state);
+        }
+    });
+    window.add_action(&focus);
     wire_actions(&state, &actions);
     install_accels(application);
     install_search(&state);
