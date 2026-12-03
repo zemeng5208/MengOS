@@ -5,6 +5,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use feather_gateway::Preset;
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 
@@ -342,6 +343,10 @@ fn print_status(paths: &Paths) -> Result<(), ClientError> {
     Ok(())
 }
 
+fn needs_key_hint(preset: &str, key_set: bool) -> bool {
+    !key_set && Preset::from_id(preset).is_none_or(|provider| provider.requires_key())
+}
+
 fn enable(paths: &Paths) -> Result<(), ClientError> {
     let status: protocol::StatusResult = request(paths, protocol::METHOD_STATUS, json!({}))?;
     if status.enabled {
@@ -363,7 +368,7 @@ fn enable(paths: &Paths) -> Result<(), ClientError> {
         "已启用。之后你输入的消息会发送到 {}（模型 {}）。",
         config.host, config.model
     );
-    if !config.key_set {
+    if needs_key_hint(&config.preset, config.key_set) {
         println!("提示：还没有设置 API Key，运行 featherbot key set");
     }
     Ok(())
@@ -388,7 +393,12 @@ fn config_preset(paths: &Paths, preset: &str) -> Result<(), ClientError> {
     println!("已切换预设：{}（{}）", config.preset_label, config.preset);
     println!("接口地址：{}", config.base_url);
     println!("模型：{}", config.model);
-    println!("接下来：featherbot key set 设置 Key，然后 featherbot enable 启用网关。");
+    if needs_key_hint(&config.preset, config.key_set) {
+        println!("请运行 featherbot key set 设置 Key。");
+    }
+    if !config.enabled {
+        println!("可运行 featherbot enable 启用网关。");
+    }
     Ok(())
 }
 
@@ -681,6 +691,14 @@ fn print_usage(paths: &Paths) -> Result<(), ClientError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_providers_missing_a_required_key_get_the_setup_hint() {
+        assert!(!needs_key_hint("ollama", false));
+        assert!(needs_key_hint("deepseek", false));
+        assert!(needs_key_hint("custom", false));
+        assert!(!needs_key_hint("dashscope", true));
+    }
 
     fn args(values: &[&str]) -> Vec<String> {
         values.iter().map(|value| value.to_string()).collect()

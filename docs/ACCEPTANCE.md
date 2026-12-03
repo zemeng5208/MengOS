@@ -2,6 +2,21 @@
 
 本单以 2026-12-02 的主线 `d51b800` 为起点。最近一次程序变更为 `a1719d2`，两者之间只改了文档。T1、T2 已有用户验收记录。本次集中回填从 T3 开始。[进度表](STATUS.md) · [任务卡全文](TASKBOOK.md)
 
+## 真实 Ollama 模型验收
+
+2026-12-03 在 Debian 13 amd64 云端测试账号中，用 dev.75 构建的两个 `0.0.1+75` 包连接本机 Ollama 0.6.8。推理由 CPU 执行，使用注册表中的 Qwen2.5 权重，整个测试账号未设置 Key。[dev.75 双包](https://github.com/zemeng5208/MengOS/actions/runs/47124370017/artifacts/15732481116) · [Ollama 发布版本](https://github.com/ollama/ollama/releases/tag/v0.6.8)
+
+- dev.75 切换并启用 Ollama 时提示设置 Key，实际无 Key 也收到了模型回复。修复后根据预设的 Key 要求和账号当前状态显示提示。
+- 群聊中，第二个 Bot 将本轮第一个 Bot 的发言收到为末尾的 `assistant` 消息。Qwen2.5 模板将其作为待续写的回答。固定模型、种子和输入文字直接对照时，旧角色得到空串，改用 `user` 表示其他成员的输入后，模型给出了新的英文回复。修复保留每条发言的署名、顺序和最近 20 条上限。
+- 修复的开发构建上，`qwen2.5:1.5b` 和 `qwen2.5:0.5b` 完成两次私聊、两次广播回复、一次指定回复。5 次模型调用的用量为输入 268、输出 58 token，与 CLI 一致。1.5B 模型在「我上一句问了什么？」这次没有答出 Debian，T18 A7 的语义结果按模型单列。
+
+用包含修复的包复验时，先在本机启动 Ollama，准备两个不同的模型，再在仓库根目录运行下面的命令。脚本从 `ollama list` 对应的本机服务核对两个模型标签与摘要，自行创建一次性 FeatherBot 账号。结束后清理测试账号，原账号的配置和记录保留。生成文字、token 数及耗时会随模型与采样变化。[复验脚本](../scripts/check-ollama-models.py)
+
+```sh
+ollama list
+python3 scripts/check-ollama-models.py /usr/bin qwen2.5:3b qwen2.5:0.5b
+```
+
 ## 已有证据
 
 | 范围 | 核验结果 | 可复核的证据 |

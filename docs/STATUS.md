@@ -51,6 +51,8 @@ T22 候选包也复验了手册中的预设切换、从文件导入 Key 和 `060
 
 ### 独立窗口清理历史补验
 
+dev.75 的真实 Ollama 私聊与群聊复验发现了免 Key 提示和第二个群成员空回复的问题。修复与分模型结果记在集中验收页。[真实 Ollama 模型验收](ACCEPTANCE.md#真实-ollama-模型验收)
+
 本轮实机请下载 `MengOS-0.0.1-dev.75-amd64.iso`。镜像大小为 1,912,602,624 字节（933,888 个 2,048 字节扇区），SHA256 为 `81f89ad651d69c8a62bba24506ae02a3acac8e7e567d14e7b40515692136433b`。包清单列有 `feather-terminal 0.0.1+75` 和 `featherbot 0.0.1+75`。在临时账号上用新版镜像和此哈希复验下方 A0–A4，再做 H1–H3 可同时覆盖第三批功能和窗口补丁。[下载 dev.75 ISO](https://github.com/zemeng5208/MengOS/actions/runs/47124370017/artifacts/15732726158) · [构建与校验日志](https://github.com/zemeng5208/MengOS/actions/runs/47124370017/job/144318916852)
 
 dev.74 之后的修复为 FeatherBot 的「对话菜单」增加「清空全部历史…」。隔离账号双窗口实测中，私聊、群聊共 4 次调用，确认框按 Enter 后原内容可读。再次打开并确认，两个窗口历史清空，个人资料显示 0 次调用，Bot、网关配置和 Key 文件逐字节相同。并发回归验证了模型响应晚于清理时的处理，旧回复与用量均已丢弃。VMware 可按修复 PR 的 H1–H3 复验。[修复 PR #25](https://github.com/zemeng5208/MengOS/pull/25) · [操作手册](USER_GUIDE_ZH.md#清理历史) · [协议](FEATHERBOT_PROTOCOL.md#212-clear_all)

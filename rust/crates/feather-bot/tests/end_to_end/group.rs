@@ -101,7 +101,10 @@ fn broadcast_replies_are_visible_individually_in_bot_order() {
         json!({"role":"system", "content":"翻译官的职责"})
     );
     assert_eq!(messages[1]["content"], "[用户] 大家好");
-    assert_eq!(messages[2]["content"], "[助手] 来自fake-a的回复");
+    assert_eq!(
+        messages[2],
+        json!({"role":"user", "content":"[助手] 来自fake-a的回复"})
+    );
 
     let partial = events(paths, Some(&turn.user_event_id));
     assert_eq!(partial.active_turn.as_deref(), Some(turn.turn_id.as_str()));
