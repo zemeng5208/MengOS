@@ -442,14 +442,22 @@ fn send_message(store: &Store, value: &Value) -> Result<Value, ErrorBody> {
     let conversation_id = Store::conversation_id(&bot.id);
 
     let user_message = StoredMessage::user(text);
-    store
-        .append_message(&conversation_id, &user_message)
-        .map_err(|error| storage_error("保存消息失败", &error))?;
-
     let keep = settings.gateway.max_context_messages.max(1);
-    let history = store
-        .recent_context(&conversation_id, keep)
-        .map_err(|error| storage_error("读取对话历史失败", &error))?;
+    let lock_history = || {
+        store
+            .lock_history_generation()
+            .map_err(|error| storage_error("锁定对话历史失败", &error))
+    };
+    let (generation, history) = {
+        let current = lock_history()?;
+        store
+            .append_message(&conversation_id, &user_message)
+            .map_err(|error| storage_error("保存消息失败", &error))?;
+        let history = store
+            .recent_context(&conversation_id, keep)
+            .map_err(|error| storage_error("读取对话历史失败", &error))?;
+        (*current, history)
+    };
 
     let mut messages: Vec<ChatMessage> = Vec::with_capacity(history.len() + 1);
     if !bot.persona.trim().is_empty() {
@@ -464,6 +472,13 @@ fn send_message(store: &Store, value: &Value) -> Result<Value, ErrorBody> {
     }
 
     let (reply, record) = call_model(store, &bot, settings.gateway, &conversation_id, &messages);
+    let current = lock_history()?;
+    if *current != generation {
+        return Err(ErrorBody {
+            kind: "history_cleared".to_string(),
+            message: "请求期间已清空全部历史，本次回复和用量已丢弃。".to_string(),
+        });
+    }
     if let Ok(reply) = &reply {
         store
             .append_message(&conversation_id, reply)

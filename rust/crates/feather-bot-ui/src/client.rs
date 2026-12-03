@@ -6,7 +6,7 @@
 
 use serde_json::{json, Value};
 
-pub use featherbot::client::{list_bots, messages, send_message, status};
+pub use featherbot::client::{clear_all, list_bots, messages, send_message, status};
 use featherbot::client::{request, ClientError};
 use featherbot::paths::Paths;
 use featherbot::protocol::{

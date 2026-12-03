@@ -332,6 +332,7 @@ jobs:
             rust/shot-bot-disabled.png
             rust/shot-group.png
             rust/shot-assistant.png
+            rust/shot-clear-all.png
             rust/shot-profile-ai.png
           if-no-files-found: error
 

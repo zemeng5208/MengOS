@@ -198,5 +198,5 @@ featherbot usage
 |---|---|
 | 一个私聊 | 在对应会话菜单点「清空本对话」并确认，或执行 `featherbot clear --bot 助手`。CLI 会直接清空指定私聊，用量保留。 |
 | 公共群聊 | 在群聊菜单点「清空本对话」并确认，或执行 `featherbot clear --group`。私聊和用量保留。 |
-| 所有对话与用量 | 执行 `featherbot clear --all`，核对提示后输入 `y`。Bot 列表、网关设置与保存的 Key 保留。 |
+| 所有对话与用量 | 在 FeatherBot 的「对话菜单」选「清空全部历史…」。确认框默认选「取消」，点「清空全部历史」才会删除所有私聊、公共群聊和用量。也可执行 `featherbot clear --all` 并输入 `y`。Bot 列表、网关配置和 Key 保留。T22 的 dev.74 镜像请用 CLI，窗口入口随该镜像之后的修复提供。 |
 | 保存的 Key | `featherbot key clear` 删除当前账号在 MengOS 保存的 Key。供应商账号中的 Key 由供应商管理。 |
