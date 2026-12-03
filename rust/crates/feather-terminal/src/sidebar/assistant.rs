@@ -63,6 +63,7 @@ struct Assistant {
     status: gtk::Label,
     start: gtk::Button,
     settings: gtk::Button,
+    service_result: gtk::Label,
     history: gtk::Box,
     scroll: gtk::ScrolledWindow,
     input: gtk::TextView,
@@ -121,6 +122,9 @@ pub fn build() -> PageView {
         button.set_visible(false);
         root.append(button);
     }
+    let service_result = label("");
+    service_result.set_visible(false);
+    root.append(&service_result);
     let history = gtk::Box::new(gtk::Orientation::Vertical, 8);
     let scroll = gtk::ScrolledWindow::builder()
         .vexpand(true)
@@ -141,6 +145,7 @@ pub fn build() -> PageView {
     let actions = gtk::Box::new(gtk::Orientation::Horizontal, 4);
     let include_dir = gtk::CheckButton::with_label("附带当前目录路径");
     include_dir.set_hexpand(true);
+    include_dir.set_halign(gtk::Align::Start);
     let send = gtk::Button::with_label("发送");
     send.set_sensitive(false);
     send.add_css_class("suggested-action");
@@ -160,6 +165,7 @@ pub fn build() -> PageView {
         status,
         start,
         settings,
+        service_result,
         history,
         scroll,
         input,
@@ -464,7 +470,8 @@ impl Assistant {
 
     fn start_service(self: &Rc<Self>) {
         self.start.set_sensitive(false);
-        self.feedback("正在启动 FeatherBot 服务…");
+        self.service_result.set_text("正在启动 FeatherBot 服务…");
+        self.service_result.set_visible(true);
         let weak = Rc::downgrade(self);
         glib::spawn_future_local(async move {
             let result = gio::spawn_blocking(|| {
@@ -478,16 +485,23 @@ impl Assistant {
             };
             page.start.set_sensitive(true);
             let message = match result {
-                Ok(Ok(out)) => format!(
-                    "systemctl {} {}{}",
-                    out.status,
-                    String::from_utf8_lossy(&out.stdout),
-                    String::from_utf8_lossy(&out.stderr)
-                ),
+                Ok(Ok(out)) => {
+                    let action = if out.status.success() {
+                        "服务已启动"
+                    } else {
+                        "启动服务失败"
+                    };
+                    format!(
+                        "{action}（systemctl {}）\n{}{}",
+                        out.status,
+                        String::from_utf8_lossy(&out.stdout),
+                        String::from_utf8_lossy(&out.stderr)
+                    )
+                }
                 Ok(Err(error)) => format!("启动服务失败：{error}"),
                 Err(_) => "启动服务的后台任务中断".into(),
             };
-            page.feedback(message.trim());
+            page.service_result.set_text(message.trim());
             page.poll();
         });
     }

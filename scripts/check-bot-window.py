@@ -1,6 +1,5 @@
 """通过同一 FeatherBot 窗口发送消息，核对私聊和公共群聊的可见状态。"""
 
-import subprocess
 import sys
 import time
 
@@ -9,33 +8,7 @@ import gi
 gi.require_version("Atspi", "2.0")
 from gi.repository import Atspi, GLib
 
-
-def children(node):
-    for i in range(node.get_child_count()):
-        child = node.get_child_at_index(i)
-        if child is not None:
-            yield child
-
-
-def descendants(node):
-    for child in children(node):
-        yield child
-        yield from descendants(child)
-
-
-def click(widget, window_id):
-    box = widget.get_extents(Atspi.CoordType.WINDOW)
-    x, y = box.x + box.width // 2, box.y + box.height // 2
-    subprocess.run(
-        ["xdotool", "mousemove", "--window", window_id, str(x), str(y), "click", "1"],
-        check=True,
-    )
-
-
-def fill(editor, window_id, text):
-    click(editor, window_id)
-    editor.set_text_contents(text)
-    return Atspi.Text.get_text(editor, 0, -1) == text
+from gui_smoke import children, click, descendants, fill
 
 
 def check_window(window, window_id, stage):
