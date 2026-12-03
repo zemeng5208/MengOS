@@ -14,6 +14,7 @@ pub mod cli;
 pub mod client;
 pub mod config;
 pub mod fsutil;
+mod group;
 pub mod paths;
 pub mod protocol;
 pub mod secrets;

@@ -8,6 +8,7 @@
 //! 这个文件**不写进** `config.toml`，也不会出现在任何日志、错误信息或用量记录里。
 
 use std::collections::BTreeMap;
+use std::fmt;
 use std::io;
 
 use feather_gateway::Secret;
@@ -16,10 +17,16 @@ use serde::{Deserialize, Serialize};
 use crate::config::DEFAULT_KEY_ID;
 use crate::paths::Paths;
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 struct SecretsFile {
     #[serde(default)]
     keys: BTreeMap<String, String>,
+}
+
+impl fmt::Debug for SecretsFile {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("<redacted>")
+    }
 }
 
 /// Key 的状态：只告诉调用方「有没有」「多长」，**永远不给出原文**。
@@ -85,14 +92,14 @@ fn load(paths: &Paths) -> (SecretsFile, Option<String>) {
         Ok(None) => (SecretsFile::default(), None),
         Ok(Some(text)) => match toml::from_str::<SecretsFile>(&text) {
             Ok(file) => (file, None),
-            Err(error) => {
+            Err(_) => {
                 let backup = crate::fsutil::backup_broken(&path);
                 (
                     SecretsFile::default(),
                     Some(crate::fsutil::broken_warning(
                         &path,
                         backup.as_deref(),
-                        &error.to_string(),
+                        "secrets.toml 格式无效",
                     )),
                 )
             }
@@ -177,8 +184,13 @@ mod tests {
     fn broken_secrets_file_is_backed_up_and_treated_as_no_key() {
         let paths = temp_paths("secrets-broken");
         paths.ensure().expect("能建目录");
-        std::fs::write(paths.secrets_file(), "这不是 toml [[[").expect("能写坏文件");
-        assert!(!key_status(&paths).set);
+        let malformed = format!("[keys]\ndefault = \"{FAKE_KEY}\n");
+        crate::fsutil::write_private(&paths.secrets_file(), &malformed).expect("能写坏文件");
+        let (file, warning) = load(&paths);
+        assert!(file.keys.is_empty());
+        let warning = warning.expect("警告应说明已备份坏文件");
+        assert!(warning.contains(".broken-"));
+        assert!(!warning.contains(FAKE_KEY), "警告不能包含损坏文件里的 Key");
         assert!(!paths.secrets_file().exists(), "坏文件应当被备份走");
     }
 
@@ -188,6 +200,9 @@ mod tests {
         let paths = temp_paths("secrets-redaction");
         paths.ensure().expect("能建目录");
         write_key(&paths, FAKE_KEY).expect("能写");
+        let (file, warning) = load(&paths);
+        assert!(warning.is_none());
+        assert_eq!(format!("{file:?}"), "<redacted>");
 
         // 1) 配置的 Debug 输出里没有 Key
         let settings = crate::config::Settings::default();
