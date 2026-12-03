@@ -25,6 +25,7 @@
 | T20 公共群聊与按 Bot 选模型 | 候选已构建，实机待验 | 2026-12-03 | 78b0985 | 146 项 Rust 测试通过，核对了两个 Bot 依次回复及单独 @B 的结果。[PR #22](https://github.com/zemeng5208/MengOS/pull/22) |
 | T21 终端助手与 AI 使用统计 | 候选已构建，实机待验 | 2026-12-03 | 714e025 | 155 项 Rust 测试通过，双窗口私聊、目录开关、键盘焦点和用量已核对。[PR #23](https://github.com/zemeng5208/MengOS/pull/23) · [截图](https://github.com/zemeng5208/MengOS/actions/runs/47103246404/artifacts/15717865116) |
 | T22 第三批收尾 | 候选镜像已构建，实机待验 | 2026-12-03 | b05d462（镜像源提交） | dev.74 的 SHA256、两包清单和 A0–A4 见下。构建及检查已通过。[PR #24](https://github.com/zemeng5208/MengOS/pull/24) · [ISO](https://github.com/zemeng5208/MengOS/actions/runs/47111816413/artifacts/15723887155) |
+| T23 视觉可行性评估 | 报告已提交，等待用户选择 | 2026-12-03 | 5d9bd29（评估基线） | 14 项对照、6 项设计取舍、4 个可独立验收的阶段。[报告](design/VISUAL_ASSESSMENT.md) |
 
 ## 验收修复记录（2026-11-19，用户实测 dev.14 后提出）
 
@@ -40,6 +41,8 @@
 
 ## 当前任务
 
+T23 进入文档验收。A1 阅读报告的逐项对照、冲突和阶段表，A2 在本次文档 PR 的 Files changed 中核对两个文件均位于 `docs/`，A3 把 D1–D6 的选择交给任务书作者。旧版实机结果仍按下面的编号补录。[T23 视觉评估](design/VISUAL_ASSESSMENT.md) · [待决定的问题](design/VISUAL_ASSESSMENT.md#需要用户决定的问题)
+
 T22 汇总 T17–T21。仓库主线已合并 T17–T19，主线更新源是 T19 的 `+74`。T20、T21 在各自的 PR 审阅，T22 候选分支从 T21 的 `714e025` 开出。VMware 登录、共享目录和真实模型结果继续按任务卡回填。[集中验收](ACCEPTANCE.md)
 
 旧账号兼容性已用 T19 主线包与两套候选包复核。在 Debian 13 的隔离账号目录中，用主线 T19 `+74` 建好两个 Bot、两条私聊和一次用量，分别切换到 T21 候选 `+73` 和 T22 候选 `+74`。两次均保留配置、Bot ID、停用状态、模型覆盖和已有消息，所有原有数据文件的 SHA256 与权限保持一致。每次继续私聊并使用公共群聊后均为 3 次调用，输入 21、输出 9 个 token。重启后私聊、群聊与用量可读回，使用的是回环测试模型。[主线发布包](https://github.com/zemeng5208/MengOS/releases/tag/dev-latest) · [T21 双包](https://github.com/zemeng5208/MengOS/actions/runs/47103246309/artifacts/15716093321) · [T22 双包](https://github.com/zemeng5208/MengOS/actions/runs/47111816413/artifacts/15721844523)
@@ -48,7 +51,7 @@ T22 候选包也复验了手册中的预设切换、从文件导入 Key 和 `060
 
 ### 独立窗口清理历史补验
 
-dev.74 之后的修复为 FeatherBot 的「对话菜单」增加「清空全部历史…」。在一次性测试账号里分别留下私聊、公共群聊和模型用量，打开确认框按 Enter 应当取消，原内容可读。再次打开并点「清空全部历史」，两窗的聊天记录应清空，个人资料页总调用归零，已有 Bot、网关设置和 Key 保留。用独立客户端在模型回复前执行清理，迟到的回复与用量也应被丢弃。[操作手册](USER_GUIDE_ZH.md#清理历史) · [协议](FEATHERBOT_PROTOCOL.md#212-clear_all)
+dev.74 之后的修复为 FeatherBot 的「对话菜单」增加「清空全部历史…」。隔离账号双窗口实测中，私聊、群聊共 4 次调用，确认框按 Enter 后原内容可读。再次打开并确认，两个窗口历史清空，个人资料显示 0 次调用，Bot、网关配置和 Key 文件逐字节相同。并发回归验证了模型响应晚于清理时的处理，旧回复与用量均已丢弃。VMware 可按修复 PR 的 H1–H3 复验。[修复 PR #25](https://github.com/zemeng5208/MengOS/pull/25) · [操作手册](USER_GUIDE_ZH.md#清理历史) · [协议](FEATHERBOT_PROTOCOL.md#212-clear_all)
 
 ### T22 实机验收
 
@@ -131,4 +134,4 @@ T22 双包与主线 T19 发布包的版本号同为 `0.0.1+74`。以下为 T22 �
 
 1. 在 T22 候选 ISO 上完成 A0–A4，同时回填 T18–T21 的 VMware 和真实模型结果。反馈时附镜像名、两包版本、任务编号和实际现象。
 2. 测新版窗口时使用单独的 VMware 测试账号，按上面的步骤核对取消、确认和双窗同步。优先修复实测中复现的问题。
-3. T22 签收后进入 T23，在 Xfce、xfwm4 和 VMware 的条件下评估桌面视觉方案，提交报告供用户决定。
+3. 完成 T23 的 A1–A3，把设计选择交给任务书作者，由其安排第四批的 FeatherVault、共享 GUI 工作区和视觉改造任务。
