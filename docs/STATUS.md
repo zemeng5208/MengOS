@@ -24,7 +24,7 @@
 | T19 FeatherBot 独立窗口（Bot 管理 + 私聊） | 已合并，实机待验 | 2026-12-02 | a1719d2（squash 合并，PR #20） | ① 新 crate `feather-bot-ui` 出 `featherbot-gui`（`gtk4 0.11.5`，必须开 `v4_12` feature 才有 `CssProvider::load_from_string`，否则编译不过；工作区里别的 crate 开了 `v4_18`，`load_from_data` 反倒成了 deprecated）：左栏 260px（Bot 列表 + 状态点「启用紫色 / 停用灰色」+ 灰掉的「公共群聊 · T20 实现」+ 底部「+ 新建 Bot」）、中间私聊（标题「助手」+ 所用模型、用户靠右浅紫气泡 / Bot 靠左白气泡、每条下面一行小字时间、Bot 那条再加「输入 X / 输出 Y · 耗时 ms」、多行输入框 + 「发送」+ `Ctrl+Enter`）、右栏 300px 可折叠（标题「共享 GUI 工作区」+ 任务书原文「尚未实现（第四批）……」）；② Bot 菜单（名称旁 `···`）编辑 / 复制 / 停用启用 / 删除，删除确认写明「会同时删除该 Bot 的私聊记录」；编辑对话框可改名称、persona、模型（留空 = 用网关默认模型，提交 `""` 清掉覆盖）；③ 顶部黄色提示条「模型网关未启用」+「设置」：预设、base_url、模型、超时、Key 状态（只显示「已设置（长度 N）/ 未设置」）、「设置 Key」（隐藏输入）、「启用」开关（第一次启用前弹确认，写明将发往的主机名）；④ 私聊标题栏 `view-more-symbolic` 菜单「清空本对话」（确认后调 `clear_conversation`）；⑤ 发送时输入框与按钮禁用 + 显示「正在等待模型回复…」，回复到了恢复；失败时先重拉 botd 里的真实记录，再插一条红色系统行「中文说明：原文」（`not_configured`/`disabled`/`missing_key`/`auth`/`rate_limited`/`server`/`timeout`/`network`/`bad_response`/`not_running`/`storage`/`not_found`/`conflict`/`bad_params` 都有中文名）；⑥ **只通过 socket 与 botd 通信**：worker 线程用 `std::sync::mpsc` 收任务、`async-channel` 回结果、`glib::spawn_future_local` 在 GTK 主线程处理，主线程不做任何阻塞 IO；⑦ 颜色只在 `assets/featherbot.css` 一个文件（`grep '#[0-9A-Fa-f]{6}'` 在 `src/*.rs` 里零命中；主色 `#7B6CF6`、浅背景 `#F7F6FB`、文字 `#26243A` 已用，强调色 `#F4B89A` 先登记待 T20 用）；⑧ `display.rs` 纯逻辑 14 个单元测试（消息展示模型、时间「同一天 HH:MM / 跨天 MM-DD HH:MM」、`tokens: 输入 X / 输出 Y`、错误文案、私聊对话 ID `private-<id>`）；⑨ 打包进 `featherbot` 的 deb：`./usr/bin/featherbot-gui` 1,024,624 字节 `-rwxr-xr-x`、`./usr/share/applications/mengos-featherbot.desktop` 344 字节，`Depends` 多了 `libgtk-4-1 (>= 4.12.0)`；hook `0300-mengos-terminal-icon` 改成装两个 `.desktop`（`mengos-terminal.desktop` + `mengos-featherbot.desktop`）进 `/etc/skel/Desktop`，ISO 构建日志原文 `-rwxr-xr-x 1 root root 344 … mengos-featherbot.desktop`；⑩ CI 实测（run 46880650009 / 46880649849 全绿）：`check` 129 个测试全过（14+7+17+53+35+3），`clippy --workspace --all-targets -D warnings` 与 `cargo fmt --check` 通过；`bot-smoke` 用 `dpkg-deb -c` 核实 `./usr/bin/featherbot-gui` 是 `-rwxr-xr-x`、`grep '^Exec=featherbot-gui$'` 与 `grep '^Icon=dialog-information-symbolic$'` 都命中；`gui-smoke` 新增 FeatherBot 窗口冒烟（假模型固定回「这是来自测试服务的回复」、usage 7/3、故意延迟 2.5 秒）：日志原文 `找到窗口：8388610`、`12-02 12:27  我：你好`、`OK：窗口里的对话真的进了 botd`；⑪ 截图证据 5 张：`shot-bot.png`（左栏「助手」、中间「你好」与「这是来自测试服务的回复」+ `输入 7 / 输出 3 · 2501 ms`、右栏「共享 GUI 工作区」）、`shot-bot-waiting.png`（「正在等待模型回复…」+ 发送按钮变灰）、`shot-bot-disabled.png`（黄色「模型网关未启用」+「设置」）、`shot-bot-start.png`、`shot-bot-typed.png`；⑫ main 上 `rust` run 46882964160 与 `build-iso` run 46882963980 全 success：`publish-deb` 把 `featherbot_latest_amd64.deb`（1,450,276 字节，`0.0.1+74`）发到 `dev-latest`，`build-iso` 给出 `MengOS-0.0.1-dev.67-amd64.iso` 1.8G、SHA256 `4b08c99ccca67e7bbd94eb422ff065685859718360a20228d7dac359bf0f331e`，chroot 里 `Unpacking feather-terminal (0.0.1+67)`、`Unpacking featherbot (0.0.1+67)`，`/etc/skel/Desktop/mengos-featherbot.desktop` 为 `-rwxr-xr-x 344` |
 | T20 公共群聊与按 Bot 选模型 | 候选已构建，实机待验 | 2026-12-03 | 78b0985 | 146 项 Rust 测试通过，核对了两个 Bot 依次回复及单独 @B 的结果。[PR #22](https://github.com/zemeng5208/MengOS/pull/22) |
 | T21 终端助手与 AI 使用统计 | 候选已构建，实机待验 | 2026-12-03 | 714e025 | 155 项 Rust 测试通过，双窗口私聊、目录开关、键盘焦点和用量已核对。[PR #23](https://github.com/zemeng5208/MengOS/pull/23) · [截图](https://github.com/zemeng5208/MengOS/actions/runs/47103246404/artifacts/15717865116) |
-| T22 第三批收尾 | 准备候选镜像 | 2026-12-03 | 基于 714e025 | 已更新入门说明、中文手册、进度与决策，ISO 使用任务分支构建。 |
+| T22 第三批收尾 | 候选镜像已构建，实机待验 | 2026-12-03 | b05d462（镜像源提交） | dev.74 的 SHA256、两包清单和 A0–A4 见下。构建及检查已通过。[PR #24](https://github.com/zemeng5208/MengOS/pull/24) · [ISO](https://github.com/zemeng5208/MengOS/actions/runs/47111816413/artifacts/15723887155) |
 
 ## 验收修复记录（2026-11-19，用户实测 dev.14 后提出）
 
@@ -42,11 +42,20 @@
 
 T22 汇总 T17–T21。仓库主线已合并 T17–T19，主线更新源是 T19 的 `+74`。T20、T21 在各自的 PR 审阅，T22 候选分支从 T21 的 `714e025` 开出。VMware 登录、共享目录和真实模型结果继续按任务卡回填。[集中验收](ACCEPTANCE.md)
 
-旧账号兼容性已用三个真实 deb 版本来源复核。在 Debian 13 的隔离账号目录中，用主线 T19 `+74` 建好两个 Bot、两条私聊和一次用量，分别切换到 T21 候选 `+73` 和 T22 候选 `+74`。两次均保留配置、Bot ID、停用状态、模型覆盖和已有消息，所有原有数据文件的 SHA256 与权限保持一致。每次继续私聊并使用公共群聊后均为 3 次调用，输入 21、输出 9 个 token。重启后私聊、群聊与用量可读回，使用的是回环测试模型。[主线发布包](https://github.com/zemeng5208/MengOS/releases/tag/dev-latest) · [T21 双包](https://github.com/zemeng5208/MengOS/actions/runs/47103246309/artifacts/15716093321) · [T22 双包](https://github.com/zemeng5208/MengOS/actions/runs/47111816413/artifacts/15721844523)
+旧账号兼容性已用 T19 主线包与两套候选包复核。在 Debian 13 的隔离账号目录中，用主线 T19 `+74` 建好两个 Bot、两条私聊和一次用量，分别切换到 T21 候选 `+73` 和 T22 候选 `+74`。两次均保留配置、Bot ID、停用状态、模型覆盖和已有消息，所有原有数据文件的 SHA256 与权限保持一致。每次继续私聊并使用公共群聊后均为 3 次调用，输入 21、输出 9 个 token。重启后私聊、群聊与用量可读回，使用的是回环测试模型。[主线发布包](https://github.com/zemeng5208/MengOS/releases/tag/dev-latest) · [T21 双包](https://github.com/zemeng5208/MengOS/actions/runs/47103246309/artifacts/15716093321) · [T22 双包](https://github.com/zemeng5208/MengOS/actions/runs/47111816413/artifacts/15721844523)
 
 T22 候选包也复验了手册中的预设切换、从文件导入 Key 和 `0600` 权限。单清私聊或群聊保留用量，`clear --all` 取消时保留记录，确认后清除全部对话和用量，保留 Bot、配置及 Key。任务书第三批总要求还列有独立窗口的全量清理入口，目前窗口菜单提供「清空本对话」，全量清理可用 CLI。窗口入口和确认流程列为待补项。[手册](USER_GUIDE_ZH.md#清理历史) · [任务书](TASKBOOK.md#第零部分对-handoff_batch3md-第-7-节-8-个问题的回答)
 
 ### T22 实机验收
+
+新镜像 `MengOS-0.0.1-dev.74-amd64.iso` 来自任务分支提交 `b05d46248fd00d775e0f51a41208d45c052c2cef`，大小为 1,910,734,848 字节（932,976 个 2,048 字节扇区）。构建输出的 SHA256 为 `55019f65d1393e2087e87c56dcb8262deee0811173f827d85d44825cfbe700ae`。云端日志列出了 `/etc/skel/Desktop` 中的两个启动器，实际首次登录后的桌面显示由 A1 验证。[下载镜像](https://github.com/zemeng5208/MengOS/actions/runs/47111816413/artifacts/15723887155) · [构建日志](https://github.com/zemeng5208/MengOS/actions/runs/47111816413/job/144274042855)
+
+同一构建的 `.packages.txt` 中有以下两行。
+
+```text
+feather-terminal	0.0.1+74
+featherbot	0.0.1+74
+```
 
 T22 双包与主线 T19 发布包的版本号同为 `0.0.1+74`。以下为 T22 构建的 deb 文件校验值。在独立 APT 状态中模拟从主线 `+74` 安装这两个本地文件，APT 选择了两个候选包，移除 0 个。[候选双包](https://github.com/zemeng5208/MengOS/actions/runs/47111816413/artifacts/15721844523)
 

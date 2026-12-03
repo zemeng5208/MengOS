@@ -142,14 +142,14 @@ FeatherBot 有一个独立聊天窗口、一个命令行客户端和一个用户
 ### 第一次连接模型
 
 1. 运行 `featherbot status`。新账号默认使用 DeepSeek 预设，显示网关未启用、Key 未设置。若提示服务未运行，先执行 `systemctl --user start feather-botd`。
-2. 在窗口点「设置」，或用下表的 CLI 命令选服务商。已有账号要更换服务商时，先运行 `featherbot disable`。该账号只保存一个当前 Key，切换预设后，为新服务换入对应的 Key。
+2. 在窗口点「设置」，或用下表的 CLI 命令选服务商。已有账号要更换服务商时，先运行 `featherbot disable`。每个账号只保存一份当前 Key，网关会把它放在发往所选地址的认证头里。换用其他云服务时，先换入该服务的 Key，再启用。
 
 | 服务 | 选择与配置 |
 |---|---|
 | DeepSeek | `featherbot config preset deepseek`，默认模型为 `deepseek-chat`。 |
 | 阿里云百炼 | `featherbot config preset dashscope`，默认模型为 `qwen-plus`。 |
-| 本地 Ollama | 在运行 MengOS 的虚拟机内启动 Ollama 并准备好模型，执行 `featherbot config preset ollama`，再用 `featherbot config model 模型名` 指定已安装的模型。地址默认为 `http://127.0.0.1:11434/v1`。此预设免 Key，从云端预设切换时可用 `featherbot key clear` 清除之前保存的 Key。 |
-| 自定义兼容接口 | 执行 `featherbot config preset custom`，再依次用 `featherbot config base-url 地址` 和 `featherbot config model 模型名` 填写服务商给出的值。基础地址通常以 `/v1` 结尾，程序会追加 `/chat/completions`。 |
+| 本地 Ollama | 在运行 MengOS 的虚拟机内启动 Ollama 并准备好模型，执行 `featherbot config preset ollama`，再用 `featherbot config model 模型名` 指定已安装的模型。地址默认为 `http://127.0.0.1:11434/v1`。此预设免 Key。从云端预设切换时，先用 `featherbot key clear` 清除之前保存在 MengOS 的 Key，再启用。 |
+| 自定义兼容接口 | 执行 `featherbot config preset custom`，再依次用 `featherbot config base-url 地址` 和 `featherbot config model 模型名` 填写服务商给出的值。基础地址通常以 `/v1` 结尾，程序会追加 `/chat/completions`。此预设要求设置 Key。 |
 
 3. 需要 Key 的服务可用 `featherbot key set` 隐藏输入，或在设置窗口点「设置 Key」。若 Key 在 Windows 上，可按下一小节导入。
 4. 再次运行 `featherbot status` 检查地址、模型和 Key 状态，运行 `featherbot enable`，确认提示中的主机名后输入 `y`。

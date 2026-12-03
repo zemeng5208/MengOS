@@ -12,10 +12,10 @@
 
 | 你要使用的版本 | 下载位置 |
 |---|---|
-| T22 候选镜像，验收整批功能 | [T22 分支的 ISO 构建](https://github.com/zemeng5208/MengOS/actions/workflows/build-iso.yml?query=branch%3Atask%2FT22-wrapup) |
+| T22 候选镜像，验收整批功能 | [下载 MengOS-0.0.1-dev.74-amd64.iso](https://github.com/zemeng5208/MengOS/actions/runs/47111816413/artifacts/15723887155) · [构建 #74](https://github.com/zemeng5208/MengOS/actions/runs/47111816413) |
 | 主线镜像，含已合并功能 | [主线 ISO 构建](https://github.com/zemeng5208/MengOS/actions/workflows/build-iso.yml?query=branch%3Amain) |
 
-打开对应的成功构建，在 **Artifacts** 下载 `mengos-iso`，解压到空目录。用 Windows PowerShell 执行 `Get-FileHash .\MengOS-*.iso -Algorithm SHA256`，与同目录 `.sha256` 文件核对。两值相同后，把 ISO 挂到新 VMware 虚拟机启动。[T22 验收步骤](docs/STATUS.md#当前任务)
+T22 镜像大小为 1,910,734,848 字节，SHA256 为 `55019f65d1393e2087e87c56dcb8262deee0811173f827d85d44825cfbe700ae`。将下载的 `mengos-iso` 压缩包解压到空目录，在 Windows PowerShell 执行 `Get-FileHash .\MengOS-*.iso -Algorithm SHA256`，与同目录 `.sha256` 文件核对。两值相同后，把 ISO 挂到新 VMware 虚拟机启动。[T22 验收步骤](docs/STATUS.md#当前任务)
 
 ## 更新 FeatherTerminal 和 FeatherBot
 
