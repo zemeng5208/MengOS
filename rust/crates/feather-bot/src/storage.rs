@@ -202,7 +202,8 @@ fn default_version() -> u32 {
 #[derive(Clone)]
 pub struct Store {
     paths: Paths,
-    lock: Arc<Mutex<()>>,
+    /// 保护数据变更。数值在全量清理时递增，用于识别清理前发起的私聊。
+    lock: Arc<Mutex<u64>>,
     group: Arc<Mutex<GroupState>>,
 }
 
@@ -211,7 +212,7 @@ impl Store {
     pub fn new(paths: Paths) -> Self {
         Self {
             paths,
-            lock: Arc::new(Mutex::new(())),
+            lock: Arc::default(),
             group: Arc::default(),
         }
     }
@@ -225,6 +226,10 @@ impl Store {
         self.group
             .lock()
             .map_err(|_| io::Error::other("群聊锁损坏"))
+    }
+
+    pub(crate) fn lock_history_generation(&self) -> io::Result<MutexGuard<'_, u64>> {
+        self.lock.lock().map_err(|_| io::Error::other("内部锁坏了"))
     }
 
     /// 私聊对话的 ID。
@@ -488,12 +493,10 @@ impl Store {
     /// 清空全部对话与用量记录。
     pub fn clear_all(&self) -> io::Result<ClearReport> {
         let mut group = self.group_state()?;
-        let _guard = self
-            .lock
-            .lock()
-            .map_err(|_| io::Error::other("内部锁坏了"))?;
+        let mut generation = self.lock_history_generation()?;
         // 即使随后有磁盘错误，也不能让飞行中的请求把已删除的消息写回来。
         group.cleared();
+        *generation = generation.wrapping_add(1);
         let mut conversations = 0;
         let dir = self.paths.conversations_dir();
         if dir.exists() {

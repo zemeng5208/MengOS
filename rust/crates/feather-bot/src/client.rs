@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 
 use crate::paths::Paths;
 use crate::protocol::{
-    self, BotsResult, MessagesResult, Request, Response, SendResult, StatusResult,
+    self, BotsResult, ClearAllResult, MessagesResult, Request, Response, SendResult, StatusResult,
     UsageSummaryResult,
 };
 use crate::storage::{Bot, StoredMessage};
@@ -162,4 +162,9 @@ pub fn send_message(paths: &Paths, bot_id: &str, text: &str) -> Result<SendResul
 /// 获取守护进程的用量汇总。
 pub fn usage_summary(paths: &Paths) -> Result<UsageSummaryResult, ClientError> {
     read(paths, protocol::METHOD_GET_USAGE_SUMMARY, json!({}))
+}
+
+/// 用户确认后，通过守护进程清空全部对话与用量。
+pub fn clear_all(paths: &Paths) -> Result<ClearAllResult, ClientError> {
+    request(paths, protocol::METHOD_CLEAR_ALL, json!({}))
 }

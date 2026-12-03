@@ -647,8 +647,7 @@ fn clear(paths: &Paths, bot_name: Option<&str>, all: bool) -> Result<(), ClientE
             println!("已取消。");
             return Ok(());
         }
-        let result: protocol::ClearAllResult =
-            request(paths, protocol::METHOD_CLEAR_ALL, json!({}))?;
+        let result = client::clear_all(paths)?;
         println!(
             "已清空 {} 个对话{}。",
             result.conversations,

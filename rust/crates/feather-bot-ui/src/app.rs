@@ -120,6 +120,7 @@ enum Job {
     Clear {
         chat_id: String,
     },
+    ClearAll,
     /// 新建（`id` 为 `None`）或修改 Bot
     Save {
         id: Option<String>,
@@ -183,6 +184,9 @@ enum Update {
     Cleared {
         chat_id: String,
         removed: usize,
+    },
+    ClearedAll {
+        conversations: usize,
     },
     BotSaved {
         name: String,
@@ -420,11 +424,13 @@ fn build_window(application: &gtk::Application) {
 
     let chat_menu = gio::Menu::new();
     chat_menu.append(Some("清空本对话"), Some("win.clear-chat"));
+    chat_menu.append(Some("清空全部历史…"), Some("win.clear-all"));
     let chat_menu_button = gtk::MenuButton::new();
     chat_menu_button.set_icon_name("view-more-symbolic");
     chat_menu_button.set_menu_model(Some(&chat_menu));
     chat_menu_button.add_css_class("flat-button");
-    chat_menu_button.set_tooltip_text(Some("更多"));
+    chat_menu_button.set_tooltip_text(Some("对话菜单"));
+    chat_menu_button.update_property(&[gtk::accessible::Property::Label("对话菜单")]);
     header.append(&chat_menu_button);
     middle.append(&header);
 
@@ -642,6 +648,20 @@ fn wire_actions(app: &Rc<App>) {
             },
         );
     });
+
+    let clear_all = gio::SimpleAction::new("clear-all", None);
+    let app_for_clear = app.clone();
+    clear_all.connect_activate(move |_, _| {
+        let app_for_ok = app_for_clear.clone();
+        confirm(
+            &app_for_clear.window,
+            "清空全部历史",
+            "将永久删除所有 Bot 的私聊、公共群聊和模型用量记录。Bot、网关配置和已保存的 Key 会保留。",
+            "清空全部历史",
+            move || app_for_ok.send(Job::ClearAll),
+        );
+    });
+    app.window.add_action(&clear_all);
 }
 
 /// 把控件事件接上。
@@ -814,6 +834,15 @@ fn execute(paths: &Paths, job: Job) -> Vec<Update> {
                 }],
             }
         }
+        Job::ClearAll => match client::clear_all(paths) {
+            Ok(report) => vec![Update::ClearedAll {
+                conversations: report.conversations,
+            }],
+            Err(error) => vec![Update::Failed {
+                kind: error.kind,
+                message: error.message,
+            }],
+        },
         Job::Save {
             id,
             name,
@@ -1057,6 +1086,13 @@ fn apply(app: &Rc<App>, update: Update) {
                 }
             }
             app.flash(&format!("已清空 {removed} 条消息"));
+        }
+        Update::ClearedAll { conversations } => {
+            render_messages(app, &[]);
+            if is_current(app, group::ID) {
+                group::reload(app);
+            }
+            app.flash(&format!("已清空 {conversations} 个对话及全部用量记录"));
         }
         Update::BotSaved { name, created } => {
             let text = if created {
@@ -1359,11 +1395,13 @@ where
     buttons.set_halign(gtk::Align::End);
     let cancel = gtk::Button::with_label("取消");
     let ok = gtk::Button::with_label(ok_label);
-    ok.add_css_class("primary-button");
+    ok.add_css_class("destructive-action");
     buttons.append(&cancel);
     buttons.append(&ok);
     root.append(&buttons);
     dialog.set_child(Some(&root));
+    dialog.set_default_widget(Some(&cancel));
+    cancel.grab_focus();
 
     let dialog_for_cancel = dialog.clone();
     cancel.connect_clicked(move |_| dialog_for_cancel.close());

@@ -362,6 +362,51 @@ fn chat_end_to_end_writes_conversation_and_usage() {
 }
 
 #[test]
+fn clear_all_discards_a_pending_private_reply_and_its_usage() {
+    let (started, received) = std::sync::mpsc::channel();
+    let (release, gate) = std::sync::mpsc::channel();
+    let timeout = Duration::from_secs(8);
+    let model = FakeModel::with_handler(move |request| {
+        let messages = request["messages"].as_array().unwrap();
+        if messages.last().unwrap()["content"] == "旧消息" {
+            started.send(()).unwrap();
+            gate.recv_timeout(timeout).unwrap();
+        } else {
+            assert!(messages.iter().all(|m| m["content"] != "旧消息"));
+        }
+        (
+            200,
+            json!({"model":"test", "choices":[{"message":{"role":"assistant","content":FAKE_REPLY}}]}),
+        )
+    });
+    let daemon = Daemon::start(&temp_root("clear-private-pending"));
+    let paths = &daemon.paths;
+    call::<protocol::ConfigResult>(
+        paths,
+        protocol::METHOD_SET_CONFIG,
+        json!({"preset":"ollama", "base_url":model.base_url(), "model":"test", "enabled":true}),
+    );
+    let bot = client::list_bots(paths).unwrap().remove(0);
+    thread::scope(|scope| {
+        let pending = scope.spawn(|| client::send_message(paths, &bot.id, "旧消息"));
+        received.recv_timeout(timeout).unwrap();
+        let cleared = client::clear_all(paths).unwrap();
+        assert_eq!(cleared.conversations, 1);
+        release.send(()).unwrap();
+        assert_eq!(pending.join().unwrap().unwrap_err().kind, "history_cleared");
+    });
+    let id = featherbot::storage::Store::conversation_id(&bot.id);
+    assert!(client::messages(paths, &id).unwrap().is_empty());
+    assert_eq!(client::usage_summary(paths).unwrap().total_calls, 0);
+    let fresh = client::send_message(paths, &bot.id, "新消息").unwrap();
+    assert_eq!(
+        client::messages(paths, &id).unwrap(),
+        [fresh.user, fresh.reply]
+    );
+    assert_eq!(client::usage_summary(paths).unwrap().total_calls, 1);
+}
+
+#[test]
 fn protocol_errors_permissions_and_bot_management() {
     let root = temp_root("errors");
     let daemon = Daemon::start(&root);

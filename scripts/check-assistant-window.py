@@ -135,7 +135,8 @@ def smoke(bin_dir, output, temp, processes):
     daemon = launch(bin_dir / "feather-botd")
     wait("botd socket", lambda: Path(env["MENGOS_FEATHERBOT_SOCKET"]).is_socket())
     term.labels("模型网关未启用")
-    bot = Window(launch(bin_dir / "featherbot-gui"), "^FeatherBot ")
+    bot_process = launch(bin_dir / "featherbot-gui")
+    bot = Window(bot_process, "^FeatherBot ")
     term.select("打开设置")
     dialog = subprocess.check_output(["timeout", "15", "xdotool", "search", "--sync",
                                       "--onlyvisible", "--name", "^模型网关设置$"], text=True).splitlines()[0]
@@ -193,6 +194,45 @@ def smoke(bin_dir, output, temp, processes):
     assert [p["messages"][-1]["content"] for p in payloads] == [
         "你好", prefixed, "从 FeatherBot 发回终端"]
     assert "PRIVATE_TERMINAL_MARKER" not in requests.read_text()
+
+    cli("group", "@助手 待清理的群聊")
+    history = (cli("history"), cli("group-history"), cli("usage"))
+    assert "从 FeatherBot 发回终端" in history[0] and "待清理的群聊" in history[1]
+    assert "合计：4 次调用" in history[2]
+    keep = [temp / "data/bot/bots.json", temp / "config/bot/config.toml",
+            temp / "config/bot/secrets.toml"]
+    retained = [path.read_bytes() for path in keep]
+
+    def open_clear_all():
+        bot.select("对话菜单")
+        bot.widget("对话菜单", (Atspi.Role.MENU,))
+        # GTK 的弹出菜单打开时聚焦第一项「清空本对话」。
+        key("Down")
+        key("Return")
+        dialog = Window(bot_process, "^清空全部历史$")
+        dialog.activate()
+        dialog.labels("永久删除所有 Bot 的私聊、公共群聊和模型用量记录")
+        return dialog
+
+    dialog = open_clear_all()
+    wait("默认焦点在取消", lambda: dialog.button("取消").get_state_set().contains(Atspi.StateType.FOCUSED))
+    dialog.screenshot(output / "shot-clear-all.png")
+    key("Return")
+    wait("已取消确认框", lambda: subprocess.run(
+        ["xdotool", "search", "--onlyvisible", "--name", "^清空全部历史$"], capture_output=True
+    ).returncode == 1)
+    assert history == (cli("history"), cli("group-history"), cli("usage"))
+    bot.select("公共群聊")
+    bot.labels("待清理的群聊")
+    open_clear_all().select("清空全部历史")
+    bot.labels("群聊暂无消息")
+    term.labels("还没有和「助手」聊过")
+    assert cli("history").strip() == cli("group-history").strip() == "暂无对话记录"
+    assert cli("usage").strip() == "还没有调用记录。"
+    assert retained == [path.read_bytes() for path in keep]
+    term.select("个人资料")
+    term.labels("总调用次数 0（失败 0）", "输入 token 0 · 输出 token 0")
+    print("清空全部历史：默认取消保留记录，确认后两窗历史和用量归零，Bot、配置和 Key 保留", flush=True)
 
     term.select("密码库")
     term.labels("尚未实现（第四批：FeatherVault，基于 KeePassXC）")
