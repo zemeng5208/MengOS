@@ -26,6 +26,7 @@
 | T21 终端助手与 AI 使用统计 | 候选已构建，实机待验 | 2026-12-03 | 714e025 | 155 项 Rust 测试通过，双窗口私聊、目录开关、键盘焦点和用量已核对。[PR #23](https://github.com/zemeng5208/MengOS/pull/23) · [截图](https://github.com/zemeng5208/MengOS/actions/runs/47103246404/artifacts/15717865116) |
 | T22 第三批收尾 | 候选镜像已构建，实机待验 | 2026-12-03 | b05d462（镜像源提交） | dev.74 的 SHA256、两包清单和 A0–A4 见下。构建及检查已通过。[PR #24](https://github.com/zemeng5208/MengOS/pull/24) · [ISO](https://github.com/zemeng5208/MengOS/actions/runs/47111816413/artifacts/15723887155) |
 | T23 视觉可行性评估 | 报告已提交，等待用户选择 | 2026-12-03 | f2dac44（报告提交） | 14 项对照、6 项设计取舍、4 个可独立验收的阶段。[报告](design/VISUAL_ASSESSMENT.md) · [PR #26](https://github.com/zemeng5208/MengOS/pull/26) |
+| 第四批候选 T24 FeatherVault | 任务卡草稿待审阅 | 2026-12-03 | — | KeePassXC、旧 Key 迁移、F1–F8 验收与三项实施取舍。视觉选择后补。[任务卡](FEATHERVAULT_TASK_CARD.md) |
 
 ## 验收修复记录（2026-11-19，用户实测 dev.14 后提出）
 
