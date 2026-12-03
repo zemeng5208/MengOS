@@ -26,7 +26,9 @@ systemctl --user restart feather-botd
 featherbot status
 ```
 
-更新源截至 2026-12-03 提供 T19 的 `0.0.1+74`。验收群聊和终端助手请使用上面的 T22 候选 ISO。已有测试系统也可从同一次构建下载 `mengos-deb`，将两个包解压到空目录后运行 `sudo apt install ./feather-terminal*.deb ./featherbot*.deb`，再重启服务与两个窗口。
+验收群聊和终端助手请使用 T22 候选 ISO。已有测试系统也可从同一次构建下载 `mengos-deb`，在空目录解压后运行 `sudo apt install ./feather-terminal*.deb ./featherbot*.deb`，再重启服务与两个窗口。[T22 候选双包](https://github.com/zemeng5208/MengOS/actions/runs/47111816413/artifacts/15721844523)
+
+**如何分辨两个 `+74`**　截至 2026-12-03，`mengos-update` 取到的是 Rust #74 发布的 T19 包，T22 的包来自 build-iso #74。两个构建都显示 `0.0.1+74`。在候选系统运行 `featherbot help | grep group-history` 应能看到群聊命令。下载文件可按构建来源及包的 SHA256 核对。[版本校验](docs/STATUS.md#t22-实机验收)
 
 ## FeatherBot 入门
 
