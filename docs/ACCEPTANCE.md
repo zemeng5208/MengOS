@@ -108,3 +108,5 @@ unset prefix
 | P2，接 T22 | T23 视觉可行性报告 | 在 Xfce / xfwm4 / VMware 条件下逐项评估至少 12 个设计元素，标出冲突、许可证、成本和待决定项，提交报告供用户选择。第四批再排 FeatherVault（KeePassXC）和共享 GUI 工作区。 |
 
 T20 开发分支已用 Rust 1.100.0 补齐五个 workspace crate 的依赖锁。CI 使用 `cargo test --workspace --locked`，并检查构建后锁文件无变更。[工作区](../rust/Cargo.toml) · [依赖锁文件](../rust/Cargo.lock)
+
+T20 候选提交 `8867865` 的 146 项 Rust 测试通过。已核对 `shot-group.png`，A机器人、B机器人依次回复，并各自显示响应中的模型名。CLI 单独 @B 时只输出 B 的回复。验证 T20 可从构建下载 `mengos-deb`，在空目录解压并运行 `sudo apt install ./feather-terminal*.deb ./featherbot*.deb`。两包均为 `0.0.1+70`，随后重启用户服务及窗口。VMware 和真实模型结果按任务卡 T20 A0–A6 回填。[Rust 和冒烟](https://github.com/zemeng5208/MengOS/actions/runs/46924380052) · [候选双包](https://github.com/zemeng5208/MengOS/actions/runs/46924379344/artifacts/15629467989)
