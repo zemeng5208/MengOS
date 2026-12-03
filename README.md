@@ -4,38 +4,49 @@
 
 ## 当前状态
 
-T17–T19 已合并。FeatherBot 提供用户级后台服务、命令行和独立的 GTK4 窗口，可管理 Bot 并进行私聊。模型网关默认停用。FeatherTerminal 已有多标签、搜索和四个可用的侧栏页，终端助手排在 T21，密码库排在第四批。
+本分支是第三批候选版本。可以在 FeatherBot 窗口管理 Bot、私聊或群聊，也可以在 FeatherTerminal 第 4 页继续同一段私聊。第 5 页显示调用次数、token 和耗时。网关默认停用。[中文手册](docs/USER_GUIDE_ZH.md)
 
-当前集中验收覆盖 T3–T19。已有系统可先更新 deb，首次安装使用 ISO。VMware 安装、登录自启和真实供应商调用的结果待回填。[验收步骤、构建证据与下一步开发清单](docs/ACCEPTANCE.md)
-
-## T19 发布基线
-
-| 项目 | 已验证版本 |
-|---|---|
-| ISO | `MengOS-0.0.1-dev.67-amd64.iso`，约 1.8 GiB |
-| ISO SHA256 | `4b08c99ccca67e7bbd94eb422ff065685859718360a20228d7dac359bf0f331e` |
-| 构建 | [build-iso #67](https://github.com/zemeng5208/MengOS/actions/runs/46882963980)，提交 `a1719d2`，镜像内两个包均为 `0.0.1+67` |
-| 更新源 | [Rust #74](https://github.com/zemeng5208/MengOS/actions/runs/46882964160) 发布 `feather-terminal` 和 `featherbot` 的 `0.0.1+74` 包 |
+截至 2026-12-03，主线已包含 T17–T19。T20 群聊和 T21 终端助手均已通过自动验收，VMware 和真实模型结果待回填。[T20](https://github.com/zemeng5208/MengOS/pull/22) · [T21](https://github.com/zemeng5208/MengOS/pull/23) · [验收清单](docs/ACCEPTANCE.md)
 
 ## 如何下载 ISO
 
-1. 复查上表基线时打开 [build-iso #67](https://github.com/zemeng5208/MengOS/actions/runs/46882963980)
-2. 需要较新的主线版本时，在 [build-iso 的 main 运行](https://github.com/zemeng5208/MengOS/actions/workflows/build-iso.yml?query=branch%3Amain) 中选择成功的构建并记录运行号
-3. 页面底部 **Artifacts** → 下载 `mengos-iso`
-4. 解压得到 `MengOS-<版本>-amd64.iso`，用 VMware Workstation 新建虚拟机挂载启动
+| 你要使用的版本 | 下载位置 |
+|---|---|
+| T22 候选镜像，验收整批功能 | [T22 分支的 ISO 构建](https://github.com/zemeng5208/MengOS/actions/workflows/build-iso.yml?query=branch%3Atask%2FT22-wrapup) |
+| 主线镜像，含已合并功能 | [主线 ISO 构建](https://github.com/zemeng5208/MengOS/actions/workflows/build-iso.yml?query=branch%3Amain) |
 
-在 Windows PowerShell 的解压目录运行 `Get-FileHash .\MengOS-*.iso -Algorithm SHA256`，与所选运行中 `.sha256` 的值对比。
+打开对应的成功构建，在 **Artifacts** 下载 `mengos-iso`，解压到空目录。用 Windows PowerShell 执行 `Get-FileHash .\MengOS-*.iso -Algorithm SHA256`，与同目录 `.sha256` 文件核对。两值相同后，把 ISO 挂到新 VMware 虚拟机启动。[T22 验收步骤](docs/STATUS.md#当前任务)
 
 ## 更新 FeatherTerminal 和 FeatherBot
 
-在 MengOS 终端运行 `mengos-update`，更新源为 [dev-latest](https://github.com/zemeng5208/MengOS/releases/tag/dev-latest)。旧版若提示找不到命令，先运行一次 `mengos-update-terminal`，再运行 `mengos-update`。确认输出列出两个包的版本，关闭旧窗口。在当前登录会话运行以下命令以加载新版本。
+在已有 MengOS 中运行 `mengos-update`，更新两个主线 deb。旧系统若只有 `mengos-update-terminal`，先执行它，再运行 `mengos-update`。查看命令末尾的两个包版本，关闭旧窗口，重启当前用户的服务，再从应用菜单打开 FeatherTerminal 或 FeatherBot。[主线更新源](https://github.com/zemeng5208/MengOS/releases/tag/dev-latest)
 
 ```sh
 systemctl --user restart feather-botd
 featherbot status
 ```
 
-从应用菜单打开 FeatherBot。新测试账号应显示网关未启用、Key 未设置。
+更新源截至 2026-12-03 提供 T19 的 `0.0.1+74`。验收群聊和终端助手请使用上面的 T22 候选 ISO。已有测试系统也可从同一次构建下载 `mengos-deb`，将两个包解压到空目录后运行 `sudo apt install ./feather-terminal*.deb ./featherbot*.deb`，再重启服务与两个窗口。
+
+## FeatherBot 入门
+
+`feather-botd` 是当前用户的后台服务，负责保存 Bot、对话和用量，并向配置的模型服务发请求。独立窗口 `featherbot-gui`、命令行 `featherbot` 和终端助手都通过本机套接字连接它。
+
+在新账号中，先运行 `featherbot status` 查看网关与 Key 状态。下面这组命令使用 DeepSeek，并在启用后发送第一条消息。
+
+```sh
+featherbot config preset deepseek
+featherbot key set
+featherbot status
+featherbot enable
+featherbot chat "用一句话介绍 Debian。"
+```
+
+`key set` 隐藏输入。`enable` 会显示接收消息的主机名，核对后输入 `y`。也可从 VMware 共享文件夹导入。在主机上将 Key 放在共享文件夹的 `key.txt` 第一行，在虚拟机运行 `mengos-mount-shared`，再运行 `featherbot key import "$HOME/共享/共享名/key.txt"`。将“共享名”换成实际名称，导入成功后移除主机上的临时文件。[服务商配置与共享导入](docs/USER_GUIDE_ZH.md#9-featherbot)
+
+默认配置与 Key 分别在 `~/.config/mengos/featherbot/config.toml` 和 `secrets.toml`（权限 `0600`）。Bot、对话和用量在 `~/.local/share/mengos/featherbot/`。启用后，模型服务会收到本次输入、该 Bot 的角色说明和当前对话的近期历史。终端输出、文件内容和命令历史留在本机，当前目录由你勾选后附带。
+
+查看用量用 `featherbot usage`。清理单个私聊用 `featherbot clear --bot 助手`，清理公共群聊用 `featherbot clear --group`。只有确实要删除所有对话与用量时才运行 `featherbot clear --all`，它会要求确认。
 
 ## FeatherTerminal 快捷键
 
@@ -57,9 +68,9 @@ featherbot status
 | 文件更改 | 已实现 | `git status` / `git diff` |
 | 网络连接 | 已实现 | `/proc/<pid>/fd` + `/proc/net` |
 | 文件树 | 已实现 | 文件系统（`read_dir`） |
-| 终端助手 | 尚未实现 | — |
-| 个人资料 | 已实现 | `/proc`、`/etc/passwd`、`/etc/group`、`~/.zsh_history` |
-| 密码库 | 尚未实现 | — |
+| 终端助手 | 候选版可用 | `feather-botd` 中所选 Bot 的私聊 |
+| 个人资料 | 已实现，候选版含 AI 用量 | 本机系统资料、zsh 历史中的命令名、`feather-botd` 用量 |
+| 密码库 | 第四批计划 | FeatherVault，基于 KeePassXC |
 
 每个页面怎么用，见 [docs/USER_GUIDE_ZH.md](docs/USER_GUIDE_ZH.md)。
 
