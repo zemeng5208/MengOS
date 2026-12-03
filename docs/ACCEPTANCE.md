@@ -1,4 +1,4 @@
-# MengOS 集中验收 · T3–T19
+# MengOS 集中验收 · T3–T21
 
 本单以 2026-12-02 的主线 `d51b800` 为起点。最近一次程序变更为 `a1719d2`，两者之间只改了文档。T1、T2 已有用户验收记录。本次集中回填从 T3 开始。[进度表](STATUS.md) · [任务卡全文](TASKBOOK.md)
 
@@ -110,3 +110,22 @@ unset prefix
 T20 开发分支已用 Rust 1.100.0 补齐五个 workspace crate 的依赖锁。CI 使用 `cargo test --workspace --locked`，并检查构建后锁文件无变更。[工作区](../rust/Cargo.toml) · [依赖锁文件](../rust/Cargo.lock)
 
 T20 候选提交 `8867865` 的 146 项 Rust 测试通过。已核对 `shot-group.png`，A机器人、B机器人依次回复，并各自显示响应中的模型名。CLI 单独 @B 时只输出 B 的回复。验证 T20 可从构建下载 `mengos-deb`，在空目录解压并运行 `sudo apt install ./feather-terminal*.deb ./featherbot*.deb`。两包均为 `0.0.1+70`，随后重启用户服务及窗口。VMware 和真实模型结果按任务卡 T20 A0–A6 回填。[Rust 和冒烟](https://github.com/zemeng5208/MengOS/actions/runs/46924380052) · [候选双包](https://github.com/zemeng5208/MengOS/actions/runs/46924379344/artifacts/15629467989)
+
+## T21 终端助手与个人资料
+
+候选分支为 `task/T21-assistant`。云端构建页的 `mengos-deb` 内有两个 amd64 包。解压到空目录，在 VMware 中运行下列命令，然后关闭旧窗口并重新打开 FeatherTerminal 和 FeatherBot。[PR #23 与检查](https://github.com/zemeng5208/MengOS/pull/23/checks)
+
+```sh
+sudo apt install ./feather-terminal*.deb ./featherbot*.deb
+systemctl --user restart feather-botd
+dpkg-query -W feather-terminal featherbot
+```
+
+| 任务卡 | 在 VMware 中验证 | 预期结果 |
+|---|---|---|
+| A1–A2 | 两个窗口都选「助手」，在终端第 4 页发送一条真实模型问题，再从独立窗口回一条。 | 两边自动出现同一私聊。发送后可以直接在助手输入框继续打字。 |
+| A3–A4 | 先按 Esc，在 shell 运行 `cd /etc`。打开「附带当前目录路径」，从助手页发送「这个目录是做什么的？」。 | Esc 后输入进入 shell。启用目录选项后，私聊正文第一行为「（当前目录：/etc）」。 |
+| A5 | 停止 `feather-botd` 用户服务，点助手页的「启动服务」。 | 页面显示服务状态与启动结果，恢复后可继续对话。 |
+| A6–A7 | 点第 5 页，和 `featherbot usage` 核对总次数、失败数及 token。再点第 6 页。 | 资料页列出整体平均耗时、最常用 Bot 和模型，供应商缺失的 token 单列。密码库页写明第四批使用 KeePassXC。 |
+
+云端冒烟使用回环测试模型和两个同时打开的 GTK 窗口，保存 `shot-assistant.png` 和 `shot-profile-ai.png`。实机回填请记录两个包版本、任务编号和实际现象。

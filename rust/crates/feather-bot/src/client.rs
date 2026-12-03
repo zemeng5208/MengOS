@@ -6,10 +6,15 @@ use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::time::Duration;
 
-use serde_json::Value;
+use serde::de::DeserializeOwned;
+use serde_json::{json, Value};
 
 use crate::paths::Paths;
-use crate::protocol::{self, Request, Response};
+use crate::protocol::{
+    self, BotsResult, MessagesResult, Request, Response, SendResult, StatusResult,
+    UsageSummaryResult,
+};
+use crate::storage::{Bot, StoredMessage};
 use crate::text;
 
 /// 客户端错误：`kind` 给程序看，`message` 给用户看。
@@ -96,4 +101,65 @@ pub fn call_with_timeout(
             message: error.message,
         })
     }
+}
+
+/// 发一条请求并把结果解析成具体类型。
+pub fn request<T: DeserializeOwned>(
+    paths: &Paths,
+    method: &str,
+    params: Value,
+) -> Result<T, ClientError> {
+    let value = call(paths, method, params)?;
+    decode(value)
+}
+
+fn read<T: DeserializeOwned>(paths: &Paths, method: &str, params: Value) -> Result<T, ClientError> {
+    decode(call_with_timeout(
+        paths,
+        method,
+        params,
+        Duration::from_secs(3),
+    )?)
+}
+
+fn decode<T: DeserializeOwned>(value: Value) -> Result<T, ClientError> {
+    serde_json::from_value(value).map_err(|error| ClientError {
+        kind: "bad_response".to_string(),
+        message: format!("feather-botd 返回的内容和预期不一致：{error}"),
+    })
+}
+
+/// 网关与运行状态（版本、预设、模型、是否启用、Key 有没有设置）。
+pub fn status(paths: &Paths) -> Result<StatusResult, ClientError> {
+    read(paths, protocol::METHOD_STATUS, json!({}))
+}
+
+/// 所有 Bot。
+pub fn list_bots(paths: &Paths) -> Result<Vec<Bot>, ClientError> {
+    let result: BotsResult = read(paths, protocol::METHOD_LIST_BOTS, json!({}))?;
+    Ok(result.bots)
+}
+
+/// 某个对话里的消息。
+pub fn messages(paths: &Paths, conversation_id: &str) -> Result<Vec<StoredMessage>, ClientError> {
+    let result: MessagesResult = read(
+        paths,
+        protocol::METHOD_GET_MESSAGES,
+        json!({ "conversation_id": conversation_id, "limit": 500 }),
+    )?;
+    Ok(result.messages)
+}
+
+/// 给某个 Bot 发一条消息，等模型回复。
+pub fn send_message(paths: &Paths, bot_id: &str, text: &str) -> Result<SendResult, ClientError> {
+    request(
+        paths,
+        protocol::METHOD_SEND_MESSAGE,
+        json!({ "bot_id": bot_id, "text": text }),
+    )
+}
+
+/// 获取守护进程的用量汇总。
+pub fn usage_summary(paths: &Paths) -> Result<UsageSummaryResult, ClientError> {
+    read(paths, protocol::METHOD_GET_USAGE_SUMMARY, json!({}))
 }

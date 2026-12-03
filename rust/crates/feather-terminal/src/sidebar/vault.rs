@@ -11,7 +11,7 @@ pub const ICON: &str = "dialog-password-symbolic";
 
 /// 建这一页（T12 只有占位内容）。
 pub fn build() -> PageView {
-    build_placeholder_page(TITLE, "尚未实现（后续批次：FeatherVault）")
+    build_placeholder_page(TITLE, "尚未实现（第四批：FeatherVault，基于 KeePassXC）")
 }
 
 /// 当前目录变化时调用（密码库页暂时用不到，保持与其他页面一致的接口）。

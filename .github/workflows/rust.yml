@@ -4,9 +4,9 @@ on:
   # 这样一次 PR 推送不会同时触发 push 与 pull_request 两份运行。
   push:
     branches: [main]
-    paths: ["rust/**", "scripts/check-bot-window.py", "scripts/featherbot-smoke.py", ".github/workflows/rust.yml"]
+    paths: ["rust/**", "scripts/check-*-window.py", "scripts/gui_smoke.py", "scripts/featherbot-smoke.py", ".github/workflows/rust.yml"]
   pull_request:
-    paths: ["rust/**", "scripts/check-bot-window.py", "scripts/featherbot-smoke.py", ".github/workflows/rust.yml"]
+    paths: ["rust/**", "scripts/check-*-window.py", "scripts/gui_smoke.py", "scripts/featherbot-smoke.py", ".github/workflows/rust.yml"]
   workflow_dispatch:
 
 env:
@@ -302,6 +302,14 @@ jobs:
           echo "OK：两条用户消息，只有启用网关时收到一条 Bot 回复"
           kill "$BOTD" "$FAKE" 2>/dev/null || true
           ls -l shot-bot-start.png shot-bot-typed.png shot-bot-waiting.png shot-bot.png shot-bot-disabled.png shot-group.png
+      - name: 终端助手与 FeatherBot 双窗口冒烟
+        env:
+          GSK_RENDERER: cairo
+          GDK_BACKEND: x11
+          GTK_A11Y: atspi
+        run: |
+          xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- \
+            /usr/bin/python3 ../scripts/check-assistant-window.py ./target/release .
       - name: 上传截图
         uses: actions/upload-artifact@v4
         with:
@@ -323,6 +331,8 @@ jobs:
             rust/shot-bot.png
             rust/shot-bot-disabled.png
             rust/shot-group.png
+            rust/shot-assistant.png
+            rust/shot-profile-ai.png
           if-no-files-found: error
 
   # T18：真的把 feather-botd 跑起来，用命令行走一遍完整流程：

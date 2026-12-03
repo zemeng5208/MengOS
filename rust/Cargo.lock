@@ -239,6 +239,7 @@ name = "feather-terminal"
 version = "0.0.1"
 dependencies = [
  "async-channel",
+ "featherbot",
  "gtk4",
  "serde",
  "toml",

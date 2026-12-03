@@ -66,7 +66,11 @@ pub(super) fn connect(app: &Rc<App>) {
         if !app.window.is_visible() {
             return glib::ControlFlow::Break;
         }
-        poll(&app);
+        if is_current(&app, ID) {
+            poll(&app);
+        } else {
+            super::poll_private(&app);
+        }
         glib::ControlFlow::Continue
     });
 }

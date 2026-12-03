@@ -4,61 +4,19 @@
 //! 也不直接调用模型：一切都转成一条 socket 请求交给 `feather-botd`。
 //! 这里复用 `featherbot` crate 里已经写好的连接代码与协议类型，避免两份实现走偏。
 
-use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 
-use featherbot::client::{call, ClientError};
+pub use featherbot::client::{list_bots, messages, send_message, status};
+use featherbot::client::{request, ClientError};
 use featherbot::paths::Paths;
 use featherbot::protocol::{
-    self, BotResult, BotsResult, ClearConversationResult, ConfigResult, GroupEventsResult,
-    KeyResult, MessagesResult, SendGroupResult, SendResult, StatusResult,
+    self, BotResult, ClearConversationResult, ConfigResult, GroupEventsResult, KeyResult,
+    SendGroupResult,
 };
 use featherbot::storage::Bot;
 
 /// 界面侧的请求结果。
 pub type Result<T> = std::result::Result<T, ClientError>;
-
-/// 发一条请求并把结果解析成具体类型。
-fn request<T: DeserializeOwned>(paths: &Paths, method: &str, params: Value) -> Result<T> {
-    let value = call(paths, method, params)?;
-    serde_json::from_value(value).map_err(|error| ClientError {
-        kind: "bad_response".to_string(),
-        message: format!("feather-botd 返回的内容和预期不一致：{error}"),
-    })
-}
-
-/// 网关与运行状态（版本、预设、模型、是否启用、Key 有没有设置）。
-pub fn status(paths: &Paths) -> Result<StatusResult> {
-    request(paths, protocol::METHOD_STATUS, json!({}))
-}
-
-/// 所有 Bot。
-pub fn list_bots(paths: &Paths) -> Result<Vec<Bot>> {
-    let result: BotsResult = request(paths, protocol::METHOD_LIST_BOTS, json!({}))?;
-    Ok(result.bots)
-}
-
-/// 某个对话里的消息。
-pub fn messages(
-    paths: &Paths,
-    conversation_id: &str,
-) -> Result<Vec<featherbot::storage::StoredMessage>> {
-    let result: MessagesResult = request(
-        paths,
-        protocol::METHOD_GET_MESSAGES,
-        json!({ "conversation_id": conversation_id, "limit": 500 }),
-    )?;
-    Ok(result.messages)
-}
-
-/// 给某个 Bot 发一条消息，等模型回复。
-pub fn send_message(paths: &Paths, bot_id: &str, text: &str) -> Result<SendResult> {
-    request(
-        paths,
-        protocol::METHOD_SEND_MESSAGE,
-        json!({ "bot_id": bot_id, "text": text }),
-    )
-}
 
 /// 提交群消息；各 Bot 的回复随后从事件接口读取。
 pub fn send_group(paths: &Paths, text: &str) -> Result<SendGroupResult> {

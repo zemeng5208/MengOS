@@ -36,6 +36,7 @@ pub struct Profile {
     pub shell: String,
     pub version: String,
     pub uptime: String,
+    pub ai_usage: String,
     pub top_commands: Vec<(String, usize)>,
     pub history_state: HistoryState,
 }
@@ -105,6 +106,9 @@ pub fn collect(version: &str) -> Profile {
         shell,
         version: version.to_string(),
         uptime,
+        ai_usage: model::usage_text(featherbot::client::usage_summary(
+            &featherbot::paths::Paths::from_env(),
+        )),
         top_commands,
         history_state,
     }

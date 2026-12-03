@@ -454,6 +454,9 @@ pub struct ClearAllResult {
 /// `get_usage_summary` 的结果。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UsageSummaryResult {
+    /// 逐次调用的统计。旧版服务未提供这个字段。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub details: Option<crate::usage::UsageDetails>,
     /// 按 Bot + 模型汇总
     pub rows: Vec<UsageRow>,
     /// 总调用次数
