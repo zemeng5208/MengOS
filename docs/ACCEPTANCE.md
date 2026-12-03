@@ -2,6 +2,32 @@
 
 本单以 2026-12-02 的主线 `d51b800` 为起点。最近一次程序变更为 `a1719d2`，两者之间只改了文档。T1、T2 已有用户验收记录。本次集中回填从 T3 开始。[进度表](STATUS.md) · [任务卡全文](TASKBOOK.md)
 
+## 真实 Ollama 模型验收
+
+2026-12-03 在 Debian 13 amd64 云端运行 GitHub Actions 构建的 `feather-terminal` 和 `featherbot` 两个 `0.0.1+76` 包。测试账号以免 Key 预设连接本机 Ollama 0.6.8，CPU 实际执行推理。默认模型 `qwen2.5:3b` 和群成员模型 `qwen2.5:0.5b` 的 Ollama 摘要分别以 `357c53fb659c` 和 `a8b0c5157701` 开头。CLI 和 GTK 各用一个新账号，因此下表两组调用次数独立计算。[dev.76 双包](https://github.com/zemeng5208/MengOS/actions/runs/47130948508/artifacts/15734869786) · [Ollama 版本](https://github.com/ollama/ollama/releases/tag/v0.6.8)
+
+| 范围 | 操作与实际结果 |
+|---|---|
+| T18 私聊上下文和用量 | 助手先回答「用一句话介绍 Debian」，再回答「我上一句问了什么？」。第二次原文为「您之前询问的是如何用一句话介绍 Debian。」两次输入分别为 30、58 token，输出为 12、11。CLI 合计 2 次成功，输入 88、输出 23。 |
+| T20 双模型群聊 | 广播时助手（3B）和翻译官（0.5B）依次回复。单独 `@翻译官` 时，仅该成员用 0.5B 回复，助手的私聊记录未变。连同之前的私聊，CLI 合计 5 次调用、0 次失败，输入 248、输出 43，与各条回复相加一致。0.5B 把「我喜欢 Linux」译成了带额外署名的「I’m a linux programmer.」，这条译文有误。 |
+| T19、T21 两个 GTK 窗口 | 在 Xvfb 与 Openbox 中，从终端助手询问 `ls -la`，从独立 FeatherBot 窗口询问 `pwd`。两个窗口均显示同一私聊的原文和实际回复。目录选项默认关闭，第三次勾选后发送，两个窗口都出现「（当前目录：/etc）」及回复。第 5 页与 CLI 均记录 3 次成功、输入 224、输出 46。 [独立窗口](acceptance/dev76-ollama-featherbot.png) · [终端助手](acceptance/dev76-ollama-terminal.png) · [用量截图](acceptance/dev76-ollama-usage.png) |
+| T19 翻译与同窗恢复 | 接着在独立窗口向使用 3B 的翻译官发送「我喜欢 Linux。」，实际译文为「I like Linux.」。保持窗口打开，从 CLI 停用后再次发送，窗口显示停用错误，历史只新增用户消息。从 CLI 重新启用并发送后，原窗口收到模型回复。此时 GTK 账号累计 6 次调用，其中 1 次为预期的停用失败。 |
+
+### dev.75 发现的问题
+
+- dev.75 切换并启用 Ollama 时提示设置 Key，实际无 Key 也收到了模型回复。修复后根据预设的 Key 要求和账号当前状态显示提示。
+- 群聊中，第二个 Bot 将本轮第一个 Bot 的发言收到为末尾的 `assistant` 消息。Qwen2.5 模板将其作为待续写的回答。固定模型、种子和输入文字直接对照时，旧角色得到空串，改用 `user` 表示其他成员的输入后，模型给出了新的英文回复。修复保留每条发言的署名、顺序和最近 20 条上限。
+- 修复的开发构建上，`qwen2.5:1.5b` 和 `qwen2.5:0.5b` 完成两次私聊、两次广播回复、一次指定回复。一轮完整测试的 5 次调用合计输入 268、输出 58 token，与 CLI 一致。两次单独复测「我上一句问了什么？」时，1.5B 均未答出 Debian。[dev.75 双包](https://github.com/zemeng5208/MengOS/actions/runs/47124370017/artifacts/15732481116)
+
+### 本机复验
+
+用包含修复的包复验时，先在本机启动 Ollama，准备两个不同的模型，再在仓库根目录运行下面的命令。脚本从 `ollama list` 对应的本机服务核对两个模型标签与摘要，自行创建一次性 FeatherBot 账号。结束后清理测试账号，原账号的配置和记录保留。生成文字、token 数及耗时会随模型与采样变化。[复验脚本](../scripts/check-ollama-models.py)
+
+```sh
+ollama list
+python3 scripts/check-ollama-models.py /usr/bin qwen2.5:3b qwen2.5:0.5b
+```
+
 ## 已有证据
 
 | 范围 | 核验结果 | 可复核的证据 |
@@ -18,7 +44,7 @@ PR #21 的候选双包为 `0.0.1+69`，主线更新源基线为 `0.0.1+74`。在
 ## 选择验收版本
 
 - **复查发布基线**：现有 MengOS 可以更新 deb。首次安装、BIOS/UEFI、安装器和新用户桌面图标使用 V1–V3 的 ISO。记录实际包版本和 ISO 文件名。`dev-latest` 会随主线构建更新。
-- **验证本次修复**：从 [PR #21 的构建](https://github.com/zemeng5208/MengOS/actions/runs/46916960154) 下载较小的 `mengos-deb`。解压到空目录并传入测试虚拟机，在该目录运行 `sudo apt install ./feather-terminal*.deb ./featherbot*.deb`，关闭旧窗口并运行 `systemctl --user restart feather-botd`。记录 `dpkg-query -W feather-terminal featherbot` 的输出，用这组包复核 T19 A6。此步应在 A0 更新之后，否则更新脚本会把候选包换回主线版本。
+- **复验当前候选包**。下载 dev.76 的 `mengos-deb`，解压到空目录并传入测试虚拟机。在该目录运行 `sudo apt install ./feather-terminal*.deb ./featherbot*.deb`，关闭旧窗口并运行 `systemctl --user restart feather-botd`。用 `dpkg-query -W feather-terminal featherbot` 核对两包均为 `0.0.1+76`，然后打开窗口。若要验 A0 的主线更新，先做 A0，再安装候选包。[dev.76 双包](https://github.com/zemeng5208/MengOS/actions/runs/47130948508/artifacts/15734869786)
 - **本次回归**：保持同一个 FeatherBot 窗口打开，从 CLI 停用网关，再在窗口发送。黄色网关条、红色失败原因和恢复可用的输入区都应出现，历史中应当保留用户这句话。损坏 Key 文件的自动回归使用仓库约定的测试值，核对备份提示和调试输出均无文件原文。
 
 ## T3–T16 集中验收
@@ -97,7 +123,9 @@ unset prefix
 
 ## 回填与开发顺序
 
-用一行记录一次实际结果，例如 `T19 A6 · ISO dev.67 / deb <实际版本> · 通过／失败／待测 · 现象或截图`。V1–V8、VMware 共享文件夹与登录自启、T18 真实供应商对话、T19 真实模型交互目前均待用户实测。失败时附操作编号、包版本、实际现象和相应的非敏感输出。截图可裁到当前控件。
+用一行记录一次实际结果，例如 `T19 A6 · ISO dev.76 / deb 0.0.1+76 · 通过／失败／待测 · 现象或截图`。云端已记录本机 Ollama 的私聊、群聊与 GTK 结果。待用户实测的项目包括 VMware V1–V8、共享文件夹、登录自启和使用本人外部模型服务的对话。失败时附操作编号、包版本和实际现象。
+
+下表保留第三批原定的开发顺序及完成条件。当前待办见进度页。[下一步](STATUS.md#下一步)
 
 | 优先级 | 下一项 | 完成条件 |
 |---|---|---|
@@ -128,4 +156,4 @@ dpkg-query -W feather-terminal featherbot
 | A5 | 停止 `feather-botd` 用户服务，点助手页的「启动服务」。 | 页面显示服务状态与启动结果，恢复后可继续对话。 |
 | A6–A7 | 点第 5 页，和 `featherbot usage` 核对总次数、失败数及 token。再点第 6 页。 | 资料页列出整体平均耗时、最常用 Bot 和模型，供应商缺失的 token 单列。密码库页写明第四批使用 KeePassXC。 |
 
-云端冒烟使用回环测试模型和两个同时打开的 GTK 窗口，保存 `shot-assistant.png` 和 `shot-profile-ai.png`。实机回填请记录两个包版本、任务编号和实际现象。
+常规 CI 用回环测试模型驱动两个 GTK 窗口，保存 `shot-assistant.png` 和 `shot-profile-ai.png`。dev.76 的真实 3B 模型另有双窗口与用量截图。VMware 回填请记录两个包版本、任务编号和实际现象。[真实 Ollama 模型验收](#真实-ollama-模型验收)

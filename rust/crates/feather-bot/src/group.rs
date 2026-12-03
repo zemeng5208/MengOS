@@ -119,7 +119,7 @@ fn event(turn_id: &str, speaker: &str, message: StoredMessage) -> GroupEvent {
     }
 }
 
-fn context(bot: &Bot, tail: &VecDeque<GroupEvent>) -> Vec<ChatMessage> {
+fn context(bot: &Bot, turn: &str, tail: &VecDeque<GroupEvent>) -> Vec<ChatMessage> {
     let mut messages = Vec::with_capacity(tail.len() + 1);
     if !bot.persona.is_empty() {
         messages.push(ChatMessage::system(&bot.persona));
@@ -127,8 +127,10 @@ fn context(bot: &Bot, tail: &VecDeque<GroupEvent>) -> Vec<ChatMessage> {
     for event in tail {
         let content = format!("[{}] {}", event.speaker, event.message.content);
         let message = match event.message.role.as_str() {
-            "assistant" => ChatMessage::assistant(content),
-            "user" => ChatMessage::user(content),
+            "assistant" if event.turn_id != turn => ChatMessage::assistant(content),
+            // 每个 Bot 每轮只发言一次，本轮已有回复都来自其他成员。
+            // 用输入角色交给当前 Bot，让聊天模板开始新回复。
+            "user" | "assistant" => ChatMessage::user(content),
             // 错误是群里的系统通知，不把上游错误正文提升成模型的系统指令。
             _ => ChatMessage::user(format!("[系统] {content}")),
         };
@@ -208,7 +210,7 @@ fn run_turn(store: &Store, turn: &str, bots: &[Bot]) -> io::Result<()> {
             if state.active_turn() != Some(turn) {
                 return Ok(());
             }
-            context(bot, state.recent(store)?)
+            context(bot, turn, state.recent(store)?)
         };
         let config = load_settings(store).gateway;
         let (reply, record) = call_model(store, bot, config, GROUP_CONVERSATION_ID, &messages);
@@ -330,7 +332,19 @@ mod tests {
             &mut tail,
             event("t1", "丙", StoredMessage::error("网关未启用")),
         );
-        let msgs = context(&bot, &tail);
+        remember(
+            &mut tail,
+            event("t2", "用户", StoredMessage::user("再问一次")),
+        );
+        remember(
+            &mut tail,
+            event(
+                "t2",
+                "甲",
+                StoredMessage::assistant("我先答", None, None, 1, "a"),
+            ),
+        );
+        let msgs = context(&bot, "t2", &tail);
         assert_eq!(
             msgs,
             [
@@ -338,6 +352,8 @@ mod tests {
                 ChatMessage::user("[用户] 你好"),
                 ChatMessage::assistant("[甲] 早"),
                 ChatMessage::user("[系统] [丙] 网关未启用"),
+                ChatMessage::user("[用户] 再问一次"),
+                ChatMessage::user("[甲] 我先答"),
             ]
         );
     }
