@@ -25,7 +25,7 @@
 | T20 公共群聊与按 Bot 选模型 | 候选已构建，实机待验 | 2026-12-03 | 78b0985 | 146 项 Rust 测试通过，核对了两个 Bot 依次回复及单独 @B 的结果。[PR #22](https://github.com/zemeng5208/MengOS/pull/22) |
 | T21 终端助手与 AI 使用统计 | 候选已构建，实机待验 | 2026-12-03 | 714e025 | 155 项 Rust 测试通过，双窗口私聊、目录开关、键盘焦点和用量已核对。[PR #23](https://github.com/zemeng5208/MengOS/pull/23) · [截图](https://github.com/zemeng5208/MengOS/actions/runs/47103246404/artifacts/15717865116) |
 | T22 第三批收尾 | 候选镜像已构建，实机待验 | 2026-12-03 | b05d462（镜像源提交） | dev.74 的 SHA256、两包清单和 A0–A4 见下。构建及检查已通过。[PR #24](https://github.com/zemeng5208/MengOS/pull/24) · [ISO](https://github.com/zemeng5208/MengOS/actions/runs/47111816413/artifacts/15723887155) |
-| T23 视觉可行性评估 | 报告已提交，等待用户选择 | 2026-12-03 | 5d9bd29（评估基线） | 14 项对照、6 项设计取舍、4 个可独立验收的阶段。[报告](design/VISUAL_ASSESSMENT.md) |
+| T23 视觉可行性评估 | 报告已提交，等待用户选择 | 2026-12-03 | f2dac44（报告提交） | 14 项对照、6 项设计取舍、4 个可独立验收的阶段。[报告](design/VISUAL_ASSESSMENT.md) · [PR #26](https://github.com/zemeng5208/MengOS/pull/26) |
 
 ## 验收修复记录（2026-11-19，用户实测 dev.14 后提出）
 
@@ -51,7 +51,11 @@ T22 候选包也复验了手册中的预设切换、从文件导入 Key 和 `060
 
 ### 独立窗口清理历史补验
 
+本轮实机请下载 `MengOS-0.0.1-dev.75-amd64.iso`。镜像大小为 1,912,602,624 字节（933,888 个 2,048 字节扇区），SHA256 为 `81f89ad651d69c8a62bba24506ae02a3acac8e7e567d14e7b40515692136433b`。包清单列有 `feather-terminal 0.0.1+75` 和 `featherbot 0.0.1+75`。在临时账号上用新版镜像和此哈希复验下方 A0–A4，再做 H1–H3 可同时覆盖第三批功能和窗口补丁。[下载 dev.75 ISO](https://github.com/zemeng5208/MengOS/actions/runs/47124370017/artifacts/15732726158) · [构建与校验日志](https://github.com/zemeng5208/MengOS/actions/runs/47124370017/job/144318916852)
+
 dev.74 之后的修复为 FeatherBot 的「对话菜单」增加「清空全部历史…」。隔离账号双窗口实测中，私聊、群聊共 4 次调用，确认框按 Enter 后原内容可读。再次打开并确认，两个窗口历史清空，个人资料显示 0 次调用，Bot、网关配置和 Key 文件逐字节相同。并发回归验证了模型响应晚于清理时的处理，旧回复与用量均已丢弃。VMware 可按修复 PR 的 H1–H3 复验。[修复 PR #25](https://github.com/zemeng5208/MengOS/pull/25) · [操作手册](USER_GUIDE_ZH.md#清理历史) · [协议](FEATHERBOT_PROTOCOL.md#212-clear_all)
+
+修复提交 `5d9bd29` 的云端 Rust 检查通过 156 项测试，发布包为 `feather-terminal` 和 `featherbot` 的 `0.0.1+75`。下载这对 deb 后，分别从 T19 主线与 T22 候选的 `+74` 创建的账号切换到新版，原文件哈希和权限相同。T22 账号的既有群事件 ID 可读，追加私聊和群聊后共 4 次调用，服务重启后可读回。另用两个 Bot 的私聊和一个公共群聊核对窗口的全量清理，取消后均保留，确认后 3 个对话和 5 次用量均归零。APT 模拟显示升级 2 个包、移除 0 个。[双包下载](https://github.com/zemeng5208/MengOS/actions/runs/47124370017/artifacts/15732481116) · [确认框截图包](https://github.com/zemeng5208/MengOS/actions/runs/47124369950/artifacts/15731754244) · [Rust 检查](https://github.com/zemeng5208/MengOS/actions/runs/47124369950)
 
 ### T22 实机验收
 
