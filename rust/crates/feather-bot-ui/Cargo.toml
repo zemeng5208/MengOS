@@ -2,7 +2,7 @@
 name = "feather-bot-ui"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+license-file.workspace = true
 description = "MengOS 的 FeatherBot 窗口（GTK4）：Bot 管理 + 私聊"
 
 [lib]

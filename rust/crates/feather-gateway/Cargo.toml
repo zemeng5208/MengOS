@@ -2,7 +2,7 @@
 name = "feather-gateway"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+license-file.workspace = true
 description = "MengOS 的 OpenAI 兼容模型网关（纯库，不依赖 GTK）"
 
 [dependencies]

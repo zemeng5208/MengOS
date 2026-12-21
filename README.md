@@ -97,3 +97,7 @@ mengos-update-terminal
 - 开发进度：[docs/STATUS.md](docs/STATUS.md)
 - 技术决策：[docs/DECISIONS.md](docs/DECISIONS.md)
 - 用户手册（中文）：[docs/USER_GUIDE_ZH.md](docs/USER_GUIDE_ZH.md)
+
+## 许可
+
+本仓库中权利人有权重新授权的自有材料采用 [MIT + NO CLAUDE（MITNC-1.0）](LICENSE)。Debian、Xfce、ISO 内的第三方软件包及其他上游材料仍适用各自许可证和版权声明。已发布版本继续适用发布时的条款；[旧版 MIT 文本](LICENSES/MIT-prior-releases.txt)仅供核对，不构成对新版本的额外授权。
