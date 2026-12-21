@@ -177,6 +177,13 @@ impl App {
         state.bots.iter().find(|bot| bot.id == id).cloned()
     }
 
+    fn set_gateway_enabled(&self, enabled: bool) {
+        self.banner.set_visible(!enabled);
+        if let Some(status) = self.state.borrow_mut().status.as_mut() {
+            status.enabled = enabled;
+        }
+    }
+
     fn set_sending(&self, sending: bool) {
         self.state.borrow_mut().sending = sending;
         self.input.set_sensitive(!sending);
@@ -870,6 +877,7 @@ fn apply(app: &Rc<App>, update: Update) {
         }
         Update::Sent { bot_id, result } => {
             app.set_sending(false);
+            app.set_gateway_enabled(true);
             if is_current(app, &bot_id) {
                 append_message(app, &result.user);
                 append_message(app, &result.reply);
@@ -883,6 +891,10 @@ fn apply(app: &Rc<App>, update: Update) {
             message,
         } => {
             app.set_sending(false);
+            // CLI 可能在开窗后停用了网关。botd 的拒绝同时更新提示条和设置里的开关。
+            if kind == "disabled" {
+                app.set_gateway_enabled(false);
+            }
             if is_current(app, &bot_id) {
                 if let Some(messages) = messages {
                     render_messages(app, &messages);
@@ -909,7 +921,7 @@ fn apply(app: &Rc<App>, update: Update) {
             app.flash(&format!("已删除「{name}」"));
         }
         Update::ConfigSaved(config) => {
-            app.banner.set_visible(!config.enabled);
+            app.set_gateway_enabled(config.enabled);
             // 配置改完顺手刷新一遍状态（Key 有没有设置、当前模型可能都变了）
             app.send(Job::Status);
             let text = if config.enabled {

@@ -37,27 +37,9 @@
 
 ## 当前任务
 
-第三批已做到 **T17 → T19**，全部合并进 main，**现在停下等用户验收**（第二批 T3–T16 与第三批的验收按用户要求集中到最后一起做）：
+T17–T19 已合并。T19 的主线代码为 `a1719d2`，发布基线为 deb `0.0.1+74` 和 ISO `dev.67`。本轮按 T3–T19 集中验收，逐项记录见 [验收清单与 CI 证据](ACCEPTANCE.md)。T17 网关已有 CI 证据，VMware、真实供应商和用户签收仍待回填。
 
-- T17 设计资料入库 + `feather-gateway` 模型接口库：`ab74ddd`
-- T18 `feather-botd` 后台服务 + `featherbot` 命令行 + 打包：`cb0cb30`
-- T19 FeatherBot 独立窗口（Bot 管理 + 私聊）：`a1719d2`
-
-T19 的验收方式：**只需更新 deb**——在 MengOS 里先跑 `mengos-update-terminal`，再跑 `mengos-update`（一次装好 feather-terminal 与 featherbot，FeatherBot 窗口就在 featherbot 这个包里），然后按任务书 T19 的 A0–A9 逐条检查。
-
-桌面图标：`/etc/skel/Desktop` 只对**之后新建的用户**生效，所以已经装好的系统上桌面不会自动多出 FeatherBot 图标。想从桌面启动就执行一次（中文系统的桌面目录是 `~/桌面`，英文是 `~/Desktop`）：
-
-```bash
-cp /usr/share/applications/mengos-featherbot.desktop ~/桌面/
-chmod +x ~/桌面/mengos-featherbot.desktop
-# 桌面目录是英文的就把 ~/桌面 换成 ~/Desktop
-```
-
-不想复制就从菜单里搜「FeatherBot」。
-
-带 FeatherBot 窗口的 ISO（如果更想重装）：`MengOS-0.0.1-dev.67-amd64.iso`（1.8G，SHA256 `4b08c99ccca67e7bbd94eb422ff065685859718360a20228d7dac359bf0f331e`，build-iso run#67，chroot 里 feather-terminal 与 featherbot 都是 `0.0.1+67`）。
-
-带 FeatherBot 的 ISO（如果更想重装）：`MengOS-0.0.1-dev.62-amd64.iso`（1.8G，SHA256 `b56161909321a56bc409f3086b1cb6020d98f4c7717d2278dce04dde142f9a05`，build-iso run#62）。
+在已有系统优先更新 deb；旧用户从应用菜单搜索 FeatherBot 即可。需要复核「保持窗口打开，用 CLI 停用网关」的修复时，请按验收单选择本次 PR 的候选包。
 
 ## 遇到的问题
 
@@ -110,27 +92,14 @@ chmod +x ~/桌面/mengos-featherbot.desktop
 - T19 第一版截图暴露了一个真 bug：空状态提示「还没有和「助手」聊过…」在发出消息后仍然挂在消息列表最上面（`append_message` 只追加不清理）。改成第一条消息/错误进来时按 `empty-hint` 这个 CSS class 把旧提示摘掉；同时给冒烟用的假模型加 2.5 秒延迟，多截一张 `shot-bot-waiting.png`，把「正在等待模型回复…」和变灰的发送按钮拍下来当证据。
 - T19 期间本地 `cargo metadata --offline` 又改写了 `rust/Cargo.lock`（本地镜像里能解析出 `base64 0.23`、`cookie 0.18` 这类版本），已 `git checkout -- rust/Cargo.lock` 还原。仓库里那份 lock 是 CI 生成的老版本（T17 之后连 `ureq` 都不在里面），因为 CI 不用 `--locked`，所以不影响构建。
 
-## 下一步要执行的命令
+## 下一步
 
-第三批已经做到 **T19**（T17、T18、T19 全部合并进 main）。按用户的安排继续往下做 **T20：公共群聊 + 每个 Bot 指定模型**（分支 `task/T20-group`），验收仍按用户要求集中到最后一起做。
+先核对两个已安装包的版本，在测试账号启动用户服务，再按集中验收单执行对应的原卡编号。
 
-1. 在 MengOS 里更新（不用重下 ISO）：先 `mengos-update-terminal`，再 `mengos-update`，应看到 feather-terminal 与 featherbot 两个包的版本
-2. 对当前已登录的会话手动启动一次后台服务：`systemctl --user start feather-botd`
-3. 按任务书 T19 的 A0–A9 逐条检查（A2/A3/A7 需要你自己的真实 Key；**Key 不要发给任何人**）
-4. 想要桌面图标就按「当前任务」那段的 `cp` 命令复制一次（`/etc/skel/Desktop` 只对新用户生效）
-
-```powershell
-# 在 MengOS 里更新（不用下 ISO），然后启动后台服务、看状态，再打开 FeatherBot 窗口
-mengos-update-terminal
-mengos-update
+```sh
+dpkg-query -W feather-terminal featherbot
 systemctl --user start feather-botd
 featherbot status
-featherbot-gui &
-
-# 把 FeatherBot 图标放到桌面（中文桌面目录是 ~/桌面，英文是 ~/Desktop）
-cp /usr/share/applications/mengos-featherbot.desktop ~/桌面/
-chmod +x ~/桌面/mengos-featherbot.desktop
-
-# 本地：取 T19 的 gui-smoke 截图（5 张 PNG，含 shot-bot.png 与 shot-bot-disabled.png）
-gh run download 46882964160 -n gui-smoke -D D:\MengOS\tmp\ci\t19-shots
 ```
+
+待回填 T18/T19 的实测结果后，开发顺序为 T20 公共群聊、T21 终端助手、T22 第三批收尾与 ISO、T23 视觉可行性报告。每项的完成条件见 [集中验收与开发清单](ACCEPTANCE.md)。
