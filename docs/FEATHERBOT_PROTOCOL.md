@@ -1,17 +1,12 @@
 # FeatherBot 通信协议（`featherbot` / 图形界面 ↔ `feather-botd`）
 
 本文件描述 MengOS 的模型网关后台服务 `feather-botd` 对外提供的协议。
-`featherbot` 命令行与以后的 FeatherBot 图形界面都**只通过这个协议**工作：
-它们不直接读写数据文件，也不直接调用模型。
+`featherbot` 命令行与 FeatherBot 窗口均通过本协议读取数据和调用模型。
 
 - 传输层：Unix socket，路径 `$XDG_RUNTIME_DIR/mengos/featherbot.sock`，权限 `0600`。
 - 编码：**每行一个 JSON**（UTF-8，`\n` 结尾），一问一答。
-- 每个客户端连接由服务端单独开一个线程；模型调用阻塞在该线程里，不影响其他客户端。
+- 每个客户端连接由服务端单独开一个线程。私聊请求等模型返回，群聊发送请求立即返回本轮的信息，客户端轮询新增事件。
 - 协议版本固定写在 `v` 字段里，目前是 `1`。版本不认识时服务端返回 `bad_version`。
-
-> 关于方法数量：任务书要求的 15 个方法都在下面。另外为了满足「命令行全部通过 socket
-> 通信」，把**设置 / 清除 API Key** 也做成了两个方法（`set_key`、`clear_key`），
-> 这样 `featherbot key set` 不需要自己写 `~/.config` 下的文件。
 
 ## 1. 请求与响应
 
@@ -43,6 +38,7 @@
 | `unknown_method` | 方法名不认识 |
 | `not_found` | 找不到 Bot / 对话 |
 | `conflict` | 重名等冲突 |
+| `busy` | 公共群聊正在处理上一轮，请稍后再发送 |
 | `bot_disabled` | 这个 Bot 已停用 |
 | `storage` | 读写数据文件失败 |
 | `disabled` | 网关未启用（此时**没有发出任何网络请求**） |
@@ -219,6 +215,8 @@
 
 ### 2.11 `clear_conversation`
 
+传入私聊 ID 时只清空该 Bot 的私聊。传入固定 ID `group-public` 时只清空公共群聊，并取消正在处理的轮次。用量统计独立保留。
+
 请求：
 
 ```json
@@ -233,7 +231,7 @@
 
 ### 2.12 `clear_all`
 
-清空所有对话，并删掉用量记录文件。
+清空所有私聊、公共群聊与用量记录。
 
 请求：
 
@@ -328,6 +326,48 @@
 {"v":1,"id":"r18","ok":true,"result":{"key_set":false,"key_len":0}}
 ```
 
+### 2.18 `send_group_message`
+
+每个用户的服务有一个公共群聊，对话 ID 为 `group-public`。提交一条消息后，服务先保存用户事件，再返回本轮 ID、该事件的 ID 和将要回复的 Bot 名单。`recipients` 按回复顺序排列。消息里有 @ 时只选匹配的已启用 Bot，没有 @ 时按 Bot 列表顺序选择所有已启用 Bot。没有匹配项时用户消息仍保留，`recipients` 为空数组。
+
+请求与响应示例
+
+```json
+{"v":1,"id":"r19","method":"send_group_message","params":{"text":"@翻译官 我喜欢 Linux"}}
+```
+
+```json
+{"v":1,"id":"r19","ok":true,"result":{"turn_id":"t1","user_event_id":"e1","recipients":["翻译官"]}}
+```
+
+每个 Bot 按自己的 persona 和模型配置处理群聊上下文。服务给最近 20 条群聊消息加上说话人前缀，私聊各自保存。单个 Bot 的失败记为署名错误事件，后续 Bot 继续回复。收到 `busy` 表示服务尚在处理上一轮，客户端可继续读取事件。
+
+### 2.19 `get_group_events`
+
+首次读取传 `{}` 获取完整群史。后续每秒传上次读到的最后一条事件 ID（`after_id`），只取其后的事件，按写入顺序返回。事件的 `id`、`turn_id` 和 `speaker` 与 `role`、`content`、`at` 在同一层级。用户事件的 `speaker` 为「用户」，Bot 回复和错误的 `speaker` 为对应 Bot 名。模型名和 token 从供应商响应读取，缺少的可选字段会省略。
+
+以下示例沿用上一步返回的用户事件游标。只等待自己本轮回复的客户端可从这里开始，按 `turn_id` 筛选事件。
+
+```json
+{"v":1,"id":"r20","method":"get_group_events","params":{"after_id":"e1"}}
+```
+
+```json
+{"v":1,"id":"r20","ok":true,"result":{"events":[{"id":"e2","turn_id":"t1","speaker":"翻译官","role":"assistant","content":"I like Linux.","at":1795869701,"model":"qwen-plus","prompt_tokens":14,"completion_tokens":4,"latency_ms":820}],"reset":false,"active_turn":null}}
+```
+
+`active_turn` 为当前处理中的轮次 ID，空闲时为 `null`。即使本轮已结束，也要先读取这一批事件，最后一条回复可能刚刚写入。指定的游标已失效时（如群聊被清空），服务返回 `reset: true` 与当前完整群史。显示群史的客户端应替换旧列表，只等待某一轮的 CLI 此时结束等待。
+
+清空群聊使用 `clear_conversation`。其他客户端下次使用旧游标轮询时会看到重置。
+
+```json
+{"v":1,"id":"r21","method":"clear_conversation","params":{"conversation_id":"group-public"}}
+```
+
+```json
+{"v":1,"id":"r21","ok":true,"result":{"removed":2}}
+```
+
 ## 3. 数据文件位置
 
 | 文件 | 权限 | 内容 |
@@ -335,7 +375,8 @@
 | `~/.config/mengos/featherbot/config.toml` | 0600 | 网关配置（**不含 Key**） |
 | `~/.config/mengos/featherbot/secrets.toml` | 0600 | `[keys] default = "<Key>"` |
 | `~/.local/share/mengos/featherbot/bots.json` | 0600 | Bot 列表 |
-| `~/.local/share/mengos/featherbot/conversations/<对话ID>.jsonl` | 0600 | 每行一条消息 |
+| `~/.local/share/mengos/featherbot/conversations/private-<Bot ID>.jsonl` | 0600 | 该 Bot 的私聊，每行一条消息 |
+| `~/.local/share/mengos/featherbot/conversations/group-public.jsonl` | 0600 | 公共群聊，每行一个带说话人和轮次的事件 |
 | `~/.local/share/mengos/featherbot/usage.jsonl` | 0600 | 每行一次调用：时间、Bot、对话、provider、model、token、耗时、结果。**不含消息内容** |
 
 文件损坏时：改名为 `<文件名>.broken-<时间>`，使用默认值，在 stderr 打印警告，服务不退出。
@@ -355,5 +396,8 @@
 | `featherbot bots` | `list_bots` |
 | `featherbot chat` | `list_bots` + `send_message` |
 | `featherbot history` | `list_bots` + `get_messages` |
+| `featherbot group "<消息>"` | `send_group_message` + `get_group_events`，每条回复或错误带 Bot 名 |
+| `featherbot group-history` | `get_group_events`（省略游标） |
+| `featherbot clear --group` | `clear_conversation`，传 `group-public` |
 | `featherbot clear` | `clear_conversation` / `clear_all` |
 | `featherbot usage` | `get_usage_summary` |

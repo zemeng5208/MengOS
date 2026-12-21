@@ -4,9 +4,9 @@ on:
   # 这样一次 PR 推送不会同时触发 push 与 pull_request 两份运行。
   push:
     branches: [main]
-    paths: ["rust/**", ".github/workflows/rust.yml"]
+    paths: ["rust/**", "scripts/check-bot-window.py", "scripts/featherbot-smoke.py", ".github/workflows/rust.yml"]
   pull_request:
-    paths: ["rust/**", ".github/workflows/rust.yml"]
+    paths: ["rust/**", "scripts/check-bot-window.py", "scripts/featherbot-smoke.py", ".github/workflows/rust.yml"]
   workflow_dispatch:
 
 env:
@@ -35,13 +35,15 @@ jobs:
       - name: 安装 rustfmt 与 clippy
         run: rustup component add rustfmt clippy
       - name: 编译 release 版 FeatherTerminal
-        run: cargo build --release -p feather-terminal
+        run: cargo build --locked --release -p feather-terminal
       - name: Clippy（警告当作错误）
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - name: 检查格式
         run: cargo fmt --all -- --check
       - name: 单元测试
-        run: cargo test --workspace
+        run: cargo test --workspace --locked
+      - name: 验证构建没有改写锁文件
+        run: git -c safe.directory="$GITHUB_WORKSPACE" diff --exit-code -- Cargo.lock
       - name: 确认依赖树里没有 OpenSSL（T17 要求：ureq 只用 rustls）
         run: |
           set +e
@@ -85,7 +87,7 @@ jobs:
           apt-get update
           apt-get install -y libgtk-4-dev libvte-2.91-gtk4-dev pkg-config \
             xvfb xauth imagemagick xdotool dbus-x11 fonts-noto-cjk zsh openbox \
-            adwaita-icon-theme elementary-xfce-icon-theme python3 xclip
+            adwaita-icon-theme elementary-xfce-icon-theme python3 python3-gi gir1.2-atspi-2.0 at-spi2-core xclip
       - name: 检查侧栏图标在图标主题里是否存在
         run: |
           set -u
@@ -108,7 +110,7 @@ jobs:
             exit 1
           fi
       - name: 编译 release 版 FeatherTerminal、feather-botd、featherbot、FeatherBot 窗口
-        run: cargo build --release -p feather-terminal -p featherbot -p feather-bot-ui
+        run: cargo build --locked --release -p feather-terminal -p featherbot -p feather-bot-ui
       - name: 虚拟显示器里启动、输入命令、截图
         run: |
           export GSK_RENDERER=cairo
@@ -212,43 +214,17 @@ jobs:
       - name: FeatherBot 窗口冒烟（假模型 + feather-botd + 窗口截图）
         run: |
           export GSK_RENDERER=cairo
-          export NO_AT_BRIDGE=1
+          export GTK_A11Y=atspi
           export GDK_BACKEND=x11
-          # 假模型服务：和 bot-smoke 里那个一样，不访问任何真实模型
-          cat > /tmp/fake_model.py <<'PY'
-          import json
-          import time
-          from http.server import BaseHTTPRequestHandler, HTTPServer
-
-          class Handler(BaseHTTPRequestHandler):
-              def do_POST(self):
-                  length = int(self.headers.get("Content-Length", "0"))
-                  self.rfile.read(length)
-                  # 故意慢一点：好让截图拍到「正在等待模型回复…」那一行
-                  time.sleep(2.5)
-                  out = json.dumps({
-                      "model": "test-model",
-                      "choices": [{"message": {"role": "assistant", "content": "这是来自测试服务的回复"}}],
-                      "usage": {"prompt_tokens": 7, "completion_tokens": 3},
-                  }).encode()
-                  self.send_response(200)
-                  self.send_header("Content-Type", "application/json")
-                  self.send_header("Content-Length", str(len(out)))
-                  self.end_headers()
-                  self.wfile.write(out)
-
-              def log_message(self, *args):
-                  pass
-
-          HTTPServer(("127.0.0.1", 8799), Handler).serve_forever()
-          PY
-          python3 /tmp/fake_model.py &
+          # 私聊延迟用于拍摄等待态；公共群聊 B 的回复由 GUI 看到 A 后放行。
+          export SECOND_REPLY_GATE="$PWD/allow-second-reply"
+          python3 ../scripts/featherbot-smoke.py serve --private-delay 2.5 --second-reply-gate "$SECOND_REPLY_GATE" &
           FAKE=$!
           sleep 1
           export XDG_RUNTIME_DIR=/tmp/xdg-runtime-bot-gui
           rm -rf ~/.config/mengos ~/.local/share/mengos "$XDG_RUNTIME_DIR"
-          mkdir -p "$XDG_RUNTIME_DIR"
-          SOCKET="$XDG_RUNTIME_DIR/mengos/featherbot.sock"
+          mkdir -p -m 700 "$XDG_RUNTIME_DIR"
+          export SOCKET="$XDG_RUNTIME_DIR/mengos/featherbot.sock"
           BIN=./target/release
           "$BIN/feather-botd" >/tmp/botd-gui.log 2>&1 &
           BOTD=$!
@@ -268,7 +244,7 @@ jobs:
           printf 'y\n' | "$BIN/featherbot" enable
           "$BIN/featherbot" status
           "$BIN/featherbot" bots
-          xvfb-run -a -s "-screen 0 1280x800x24" bash -euc '
+          xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- bash -euc '
             openbox &
             sleep 2
             ./target/release/featherbot-gui >bot-gui.log 2>&1 &
@@ -279,7 +255,7 @@ jobs:
               cat bot-gui.log || true
               exit 1
             fi
-            WIN=$(xdotool search --sync --name "FeatherBot" | head -n1)
+            WIN=$(timeout 10 xdotool search --sync --onlyvisible --name "^FeatherBot " | head -n1)
             echo "找到窗口：$WIN"
             xdotool windowactivate --sync "$WIN" || xdotool windowfocus --sync "$WIN" || true
             sleep 2
@@ -295,6 +271,23 @@ jobs:
             import -window root shot-bot-waiting.png
             sleep 9
             import -window root shot-bot.png
+            # T19 A6：保持当前窗口打开，CLI 停用后在原窗口再次发送。
+            /usr/bin/python3 ../scripts/check-bot-window.py ready "$APP" "$WIN"
+            ./target/release/featherbot disable
+            ./target/release/featherbot status
+            xdotool key --clearmodifiers ctrl+Return
+            /usr/bin/python3 ../scripts/check-bot-window.py disabled "$APP" "$WIN"
+            import -window root shot-bot-disabled.png
+            # 保留 A6 的同一窗口，重新启用后进入群聊。先检查 A 已可见，再放行 B 的回复。
+            python3 ../scripts/featherbot-smoke.py setup-group "$SOCKET"
+            printf "y\n" | ./target/release/featherbot enable
+            /usr/bin/python3 ../scripts/check-bot-window.py open-group "$APP" "$WIN"
+            /usr/bin/python3 ../scripts/check-bot-window.py group-input "$APP" "$WIN"
+            xdotool key --clearmodifiers ctrl+Return
+            /usr/bin/python3 ../scripts/check-bot-window.py group-first "$APP" "$WIN"
+            touch "$SECOND_REPLY_GATE"
+            /usr/bin/python3 ../scripts/check-bot-window.py group-complete "$APP" "$WIN"
+            import -window root shot-group.png
             kill "$APP" || true
             echo "== FeatherBot 窗口自己的输出 =="
             cat bot-gui.log || true
@@ -302,29 +295,13 @@ jobs:
           echo "== 窗口发出去的消息（用命令行核对 botd 里真的存下了）=="
           "$BIN/featherbot" history --bot 助手 > /tmp/history-gui.txt
           cat /tmp/history-gui.txt
-          grep -q "你好" /tmp/history-gui.txt
-          grep -q "这是来自测试服务的回复" /tmp/history-gui.txt
-          echo "OK：窗口里的对话真的进了 botd"
-          echo "== 停用网关，再开一次窗口（截图里应当有黄色提示条）=="
-          "$BIN/featherbot" disable
-          "$BIN/featherbot" status
-          xvfb-run -a -s "-screen 0 1280x800x24" bash -euc '
-            openbox &
-            sleep 2
-            ./target/release/featherbot-gui >bot-gui-disabled.log 2>&1 &
-            APP=$!
-            sleep 12
-            if ! kill -0 "$APP" 2>/dev/null; then
-              echo "ERROR: 停用网关后 featherbot-gui 在 12 秒内退出了"
-              cat bot-gui-disabled.log || true
-              exit 1
-            fi
-            import -window root shot-bot-disabled.png
-            kill "$APP" || true
-            cat bot-gui-disabled.log || true
-          '
+          grep -q "  我：你好$" /tmp/history-gui.txt
+          grep -q "  Bot：这是来自测试服务的回复$" /tmp/history-gui.txt
+          grep -q "  我：停用后验证$" /tmp/history-gui.txt
+          test "$(wc -l < /tmp/history-gui.txt)" -eq 3
+          echo "OK：两条用户消息，只有启用网关时收到一条 Bot 回复"
           kill "$BOTD" "$FAKE" 2>/dev/null || true
-          ls -l shot-bot-start.png shot-bot-typed.png shot-bot-waiting.png shot-bot.png shot-bot-disabled.png
+          ls -l shot-bot-start.png shot-bot-typed.png shot-bot-waiting.png shot-bot.png shot-bot-disabled.png shot-group.png
       - name: 上传截图
         uses: actions/upload-artifact@v4
         with:
@@ -345,6 +322,7 @@ jobs:
             rust/shot-bot-waiting.png
             rust/shot-bot.png
             rust/shot-bot-disabled.png
+            rust/shot-group.png
           if-no-files-found: error
 
   # T18：真的把 feather-botd 跑起来，用命令行走一遍完整流程：
@@ -374,7 +352,7 @@ jobs:
       - name: 安装 cargo-deb
         run: cargo install cargo-deb --locked
       - name: 编译 release 版 feather-botd、featherbot 与 FeatherBot 窗口
-        run: cargo build --release -p featherbot -p feather-bot-ui
+        run: cargo build --locked --release -p featherbot -p feather-bot-ui
       - name: 打包 featherbot .deb 并检查内容
         run: |
           VERSION="0.0.1+${GITHUB_RUN_NUMBER}"
@@ -455,33 +433,7 @@ jobs:
           esac
 
           echo "== 2) 起一个本地假模型服务（不连任何真实模型）=="
-          cat > /tmp/fake_model.py <<'PY'
-          import json
-          from http.server import BaseHTTPRequestHandler, HTTPServer
-
-          class Handler(BaseHTTPRequestHandler):
-              def do_POST(self):
-                  length = int(self.headers.get("Content-Length", "0"))
-                  body = self.rfile.read(length)
-                  with open("/tmp/fake_model_requests.jsonl", "ab") as handle:
-                      handle.write(body + b"\n")
-                  out = json.dumps({
-                      "model": "test-model",
-                      "choices": [{"message": {"role": "assistant", "content": "这是来自测试服务的回复"}}],
-                      "usage": {"prompt_tokens": 7, "completion_tokens": 3},
-                  }).encode()
-                  self.send_response(200)
-                  self.send_header("Content-Type", "application/json")
-                  self.send_header("Content-Length", str(len(out)))
-                  self.end_headers()
-                  self.wfile.write(out)
-
-              def log_message(self, *args):
-                  pass
-
-          HTTPServer(("127.0.0.1", 8799), Handler).serve_forever()
-          PY
-          python3 /tmp/fake_model.py &
+          python3 ../scripts/featherbot-smoke.py serve --requests /tmp/fake_model_requests.jsonl &
           FAKE=$!
           sleep 1
 
@@ -551,6 +503,20 @@ jobs:
           fi
           echo "OK：用量记录里没有消息内容"
 
+          echo "== T20 公共群聊：按顺序回复、指定 @、历史与清空 =="
+          python3 ../scripts/featherbot-smoke.py setup-group "$SOCKET"
+          timeout 30 "$BIN/featherbot" group "大家好" > /tmp/group-broadcast.txt
+          cat /tmp/group-broadcast.txt
+          printf '%s\n' 'A机器人：我是A' 'B机器人：我是B' | diff -u - /tmp/group-broadcast.txt
+          timeout 30 "$BIN/featherbot" group "@B机器人 你好" > /tmp/group-mention.txt
+          cat /tmp/group-mention.txt
+          printf '%s\n' 'B机器人：我是B' | diff -u - /tmp/group-mention.txt
+          "$BIN/featherbot" group-history > /tmp/group-history.txt
+          printf '%s\n' '用户：大家好' 'A机器人：我是A' 'B机器人：我是B' '用户：@B机器人 你好' 'B机器人：我是B' | diff -u - /tmp/group-history.txt
+          "$BIN/featherbot" clear --group
+          test "$("$BIN/featherbot" group-history)" = "暂无对话记录"
+          "$BIN/featherbot" history --bot 助手 | grep '这是来自测试服务的回复'
+
           echo "== 7) 清空 =="
           printf 'y\n' | "$BIN/featherbot" clear --all
           "$BIN/featherbot" usage
@@ -591,7 +557,7 @@ jobs:
       - name: 安装 cargo-deb
         run: cargo install cargo-deb --locked
       - name: 编译 release 版二进制（两个 deb 里要装这些）
-        run: cargo build --release -p feather-terminal -p featherbot -p feather-bot-ui
+        run: cargo build --locked --release -p feather-terminal -p featherbot -p feather-bot-ui
       - name: 打包 deb（版本号 0.0.1+<CI 运行号>）
         run: |
           VERSION="0.0.1+${GITHUB_RUN_NUMBER}"

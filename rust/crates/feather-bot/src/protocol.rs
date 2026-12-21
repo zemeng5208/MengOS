@@ -36,6 +36,9 @@ pub const METHOD_LIST_CONVERSATIONS: &str = "list_conversations";
 pub const METHOD_GET_MESSAGES: &str = "get_messages";
 /// 方法名：发消息（会真的调模型）
 pub const METHOD_SEND_MESSAGE: &str = "send_message";
+pub const METHOD_SEND_GROUP_MESSAGE: &str = "send_group_message";
+pub const METHOD_GET_GROUP_EVENTS: &str = "get_group_events";
+pub const GROUP_CONVERSATION_ID: &str = "group-public";
 /// 方法名：清空一个对话
 pub const METHOD_CLEAR_CONVERSATION: &str = "clear_conversation";
 /// 方法名：清空全部
@@ -52,7 +55,7 @@ pub const METHOD_SET_KEY: &str = "set_key";
 pub const METHOD_CLEAR_KEY: &str = "clear_key";
 
 /// 全部支持的方法（未知方法会被拒绝）。
-pub const KNOWN_METHODS: [&str; 17] = [
+pub const KNOWN_METHODS: [&str; 19] = [
     METHOD_PING,
     METHOD_STATUS,
     METHOD_LIST_BOTS,
@@ -63,6 +66,8 @@ pub const KNOWN_METHODS: [&str; 17] = [
     METHOD_LIST_CONVERSATIONS,
     METHOD_GET_MESSAGES,
     METHOD_SEND_MESSAGE,
+    METHOD_SEND_GROUP_MESSAGE,
+    METHOD_GET_GROUP_EVENTS,
     METHOD_CLEAR_CONVERSATION,
     METHOD_CLEAR_ALL,
     METHOD_GET_USAGE_SUMMARY,
@@ -251,6 +256,17 @@ pub struct SendMessageParams {
     pub text: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SendGroupMessageParams {
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct GetGroupEventsParams {
+    #[serde(default)]
+    pub after_id: Option<String>,
+}
+
 /// `clear_conversation` 的参数。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ClearConversationParams {
@@ -394,6 +410,31 @@ pub struct SendResult {
     pub reply: StoredMessage,
 }
 
+/// 群聊事件也以相同的扁平结构存入 group-public.jsonl。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GroupEvent {
+    pub id: String,
+    pub turn_id: String,
+    pub speaker: String,
+    #[serde(flatten)]
+    pub message: StoredMessage,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SendGroupResult {
+    pub turn_id: String,
+    pub user_event_id: String,
+    pub recipients: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GroupEventsResult {
+    pub events: Vec<GroupEvent>,
+    /// 客户端游标已失效，须用 events 替换本地历史。
+    pub reset: bool,
+    pub active_turn: Option<String>,
+}
+
 /// `clear_conversation` 的结果。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ClearConversationResult {
@@ -493,6 +534,8 @@ mod tests {
             "list_conversations",
             "get_messages",
             "send_message",
+            "send_group_message",
+            "get_group_events",
             "clear_conversation",
             "clear_all",
             "get_usage_summary",

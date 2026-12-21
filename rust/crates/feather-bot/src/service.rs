@@ -17,7 +17,7 @@ use crate::config::Settings;
 use crate::paths::Paths;
 use crate::protocol::{self, ErrorBody, Request, Response};
 use crate::secrets;
-use crate::storage::{BotPatch, Store, StoredMessage, UsageRecord};
+use crate::storage::{Bot, BotPatch, Store, StoredMessage, UsageRecord};
 use crate::text;
 use crate::usage;
 
@@ -137,6 +137,24 @@ pub fn dispatch(store: &Store, request: Request) -> Response {
         protocol::METHOD_LIST_CONVERSATIONS => list_conversations(store, &request.params),
         protocol::METHOD_GET_MESSAGES => get_messages(store, &request.params),
         protocol::METHOD_SEND_MESSAGE => send_message(store, &request.params),
+        protocol::METHOD_SEND_GROUP_MESSAGE => {
+            params::<protocol::SendGroupMessageParams>(&request.params)
+                .and_then(|p| crate::group::send(store, &p.text))
+                .map(|result| json!(result))
+        }
+        protocol::METHOD_GET_GROUP_EVENTS => {
+            let cursor = if request.params.is_null() {
+                Ok(protocol::GetGroupEventsParams::default())
+            } else {
+                params(&request.params)
+            };
+            cursor
+                .and_then(|p| {
+                    crate::group::events(store, p.after_id.as_deref())
+                        .map_err(|error| storage_error("读取群聊失败", &error))
+                })
+                .map(|result| json!(result))
+        }
         protocol::METHOD_CLEAR_CONVERSATION => clear_conversation(store, &request.params),
         protocol::METHOD_CLEAR_ALL => clear_all(store),
         protocol::METHOD_GET_USAGE_SUMMARY => usage_summary(store),
@@ -167,7 +185,7 @@ fn storage_error(context: &str, error: &std::io::Error) -> ErrorBody {
     }
 }
 
-fn load_settings(store: &Store) -> Settings {
+pub(crate) fn load_settings(store: &Store) -> Settings {
     let loaded = Settings::load(&store.paths().config_file());
     if let Some(warning) = &loaded.warning {
         eprintln!("警告：{warning}");
@@ -420,7 +438,6 @@ fn send_message(store: &Store, value: &Value) -> Result<Value, ErrorBody> {
     }
 
     let settings = load_settings(store);
-    let key = secrets::read_key(store.paths());
     let conversation_id = Store::conversation_id(&bot.id);
 
     let user_message = StoredMessage::user(text);
@@ -445,72 +462,77 @@ fn send_message(store: &Store, value: &Value) -> Result<Value, ErrorBody> {
         }
     }
 
-    let mut config: GatewayConfig = settings.gateway.clone();
+    let (reply, record) = call_model(store, &bot, settings.gateway, &conversation_id, &messages);
+    if let Ok(reply) = &reply {
+        store
+            .append_message(&conversation_id, reply)
+            .map_err(|error| storage_error("保存回复失败", &error))?;
+    }
+    if let Err(error) = store.append_usage(&record) {
+        if reply.is_ok() {
+            return Err(storage_error("保存用量记录失败", &error));
+        }
+        eprintln!("警告：用量记录写不进去（{error}）");
+    }
+    Ok(json!(protocol::SendResult {
+        conversation_id,
+        user: user_message,
+        reply: reply?,
+    }))
+}
+
+/// 私聊和群聊使用同一套模型选择、响应元数据和用量统计。
+pub(crate) fn call_model(
+    store: &Store,
+    bot: &Bot,
+    mut config: GatewayConfig,
+    conversation_id: &str,
+    messages: &[ChatMessage],
+) -> (Result<StoredMessage, ErrorBody>, UsageRecord) {
     if let Some(model) = bot
         .model_override
         .as_deref()
         .map(str::trim)
-        .filter(|model| !model.is_empty())
+        .filter(|s| !s.is_empty())
     {
         config.model = model.to_string();
     }
-
+    let key = secrets::read_key(store.paths());
     let started = Instant::now();
-    match feather_gateway::chat(&config, key.as_ref(), &messages) {
+    let result = feather_gateway::chat(&config, key.as_ref(), messages);
+    let mut record = UsageRecord {
+        at: text::now_epoch(),
+        bot_id: bot.id.clone(),
+        bot_name: bot.name.clone(),
+        conversation_id: conversation_id.to_string(),
+        provider: config.preset.id().to_string(),
+        model: config.model,
+        prompt_tokens: None,
+        completion_tokens: None,
+        latency_ms: started.elapsed().as_millis() as u64,
+        outcome: "ok".to_string(),
+    };
+    let reply = match result {
         Ok(response) => {
-            let reply = StoredMessage::assistant(
-                response.content.clone(),
+            record.model.clone_from(&response.model);
+            record.prompt_tokens = response.prompt_tokens;
+            record.completion_tokens = response.completion_tokens;
+            record.latency_ms = response.latency_ms;
+            Ok(StoredMessage::assistant(
+                response.content,
                 response.prompt_tokens,
                 response.completion_tokens,
                 response.latency_ms,
-                response.model.clone(),
-            );
-            store
-                .append_message(&conversation_id, &reply)
-                .map_err(|error| storage_error("保存回复失败", &error))?;
-            let record = UsageRecord {
-                at: reply.at,
-                bot_id: bot.id.clone(),
-                bot_name: bot.name.clone(),
-                conversation_id: conversation_id.clone(),
-                provider: config.preset.id().to_string(),
-                model: response.model.clone(),
-                prompt_tokens: response.prompt_tokens,
-                completion_tokens: response.completion_tokens,
-                latency_ms: response.latency_ms,
-                outcome: "ok".to_string(),
-            };
-            store
-                .append_usage(&record)
-                .map_err(|error| storage_error("保存用量记录失败", &error))?;
-            Ok(json!(protocol::SendResult {
-                conversation_id,
-                user: user_message,
-                reply,
-            }))
+                response.model,
+            ))
         }
         Err(error) => {
-            let latency_ms = started.elapsed().as_millis() as u64;
-            let record = UsageRecord {
-                at: text::now_epoch(),
-                bot_id: bot.id.clone(),
-                bot_name: bot.name.clone(),
-                conversation_id,
-                provider: config.preset.id().to_string(),
-                model: config.model.clone(),
-                prompt_tokens: None,
-                completion_tokens: None,
-                latency_ms,
-                outcome: error.kind().to_string(),
-            };
-            // 用量记录写不进去也不该盖掉真正的错误
-            if let Err(io_error) = store.append_usage(&record) {
-                eprintln!("警告：用量记录写不进去（{io_error}）");
-            }
+            record.outcome = error.kind().to_string();
             Err(ErrorBody {
-                kind: error.kind().to_string(),
+                kind: record.outcome.clone(),
                 message: error.to_string(),
             })
         }
-    }
+    };
+    (reply, record)
 }

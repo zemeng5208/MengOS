@@ -21,9 +21,6 @@ pub const RIGHT_PANEL_BODY: &str =
 /// 左栏的「公共群聊」入口文字。
 pub const GROUP_CHAT_LABEL: &str = "公共群聊";
 
-/// 「公共群聊」后面的灰色提示。
-pub const GROUP_CHAT_HINT: &str = "T20 实现";
-
 /// Bot 没有单独指定模型时的说明。
 pub const DEFAULT_MODEL_HINT: &str = "（用网关默认模型）";
 
@@ -94,6 +91,9 @@ pub fn meta_line(message: &StoredMessage, now: u64, offset_minutes: i32) -> Stri
     ];
     if let Some(latency_ms) = message.latency_ms {
         parts.push(format!("{latency_ms} ms"));
+    }
+    if let Some(model) = message.model.as_deref().filter(|model| !model.is_empty()) {
+        parts.push(format!("模型：{model}"));
     }
     parts.join(" · ")
 }
@@ -215,6 +215,14 @@ mod tests {
         assert!(meta.contains("输入 7 / 输出 3"), "实际是 {meta}");
         assert!(meta.contains("12 ms"), "实际是 {meta}");
         assert_eq!(meta.matches(" · ").count(), 2, "实际是 {meta}");
+    }
+
+    #[test]
+    fn reply_shows_model_returned_by_provider_when_available() {
+        let mut message = bot_message(1_796_018_220);
+        assert!(!meta_line(&message, message.at, 480).contains("模型："));
+        message.model = Some("provider-model".into());
+        assert!(meta_line(&message, message.at, 480).ends_with("模型：provider-model"));
     }
 
     #[test]

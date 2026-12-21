@@ -20,6 +20,9 @@ use featherbot::paths::Paths;
 use featherbot::protocol;
 use serde_json::{json, Value};
 
+#[path = "end_to_end/group.rs"]
+mod group;
+
 const FAKE_KEY: &str = "sk-test-FAKE-0000";
 const FAKE_REPLY: &str = "这是来自测试服务的回复";
 
@@ -50,6 +53,19 @@ struct FakeModel {
 
 impl FakeModel {
     fn start() -> Self {
+        Self::with_handler(|_| {
+            (
+                200,
+                json!({
+                    "model": "test-model",
+                    "choices": [{ "message": { "role": "assistant", "content": FAKE_REPLY } }],
+                    "usage": { "prompt_tokens": 7, "completion_tokens": 3 }
+                }),
+            )
+        })
+    }
+
+    fn with_handler(mut reply: impl FnMut(Value) -> (u16, Value) + Send + 'static) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").expect("假服务端口能绑定");
         let addr = listener.local_addr().expect("能取到地址");
         let hits = Arc::new(AtomicUsize::new(0));
@@ -63,17 +79,13 @@ impl FakeModel {
                     break;
                 }
                 let Ok(mut stream) = stream else { continue };
-                if read_request(&mut stream).is_none() {
+                let Some(body) = read_request(&mut stream) else {
                     continue;
-                }
+                };
                 hits_in_thread.fetch_add(1, Ordering::SeqCst);
-                let body = serde_json::json!({
-                    "model": "test-model",
-                    "choices": [{ "message": { "role": "assistant", "content": FAKE_REPLY } }],
-                    "usage": { "prompt_tokens": 7, "completion_tokens": 3 }
-                })
-                .to_string();
-                write_response(&mut stream, 200, &body);
+                let request = serde_json::from_str(&body).expect("模型请求是 JSON");
+                let (status, body) = reply(request);
+                write_response(&mut stream, status, &body.to_string());
             }
         });
 

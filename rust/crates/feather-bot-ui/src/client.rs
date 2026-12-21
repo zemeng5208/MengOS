@@ -10,8 +10,8 @@ use serde_json::{json, Value};
 use featherbot::client::{call, ClientError};
 use featherbot::paths::Paths;
 use featherbot::protocol::{
-    self, BotResult, BotsResult, ClearConversationResult, ConfigResult, KeyResult, MessagesResult,
-    SendResult, StatusResult,
+    self, BotResult, BotsResult, ClearConversationResult, ConfigResult, GroupEventsResult,
+    KeyResult, MessagesResult, SendGroupResult, SendResult, StatusResult,
 };
 use featherbot::storage::Bot;
 
@@ -57,6 +57,23 @@ pub fn send_message(paths: &Paths, bot_id: &str, text: &str) -> Result<SendResul
         paths,
         protocol::METHOD_SEND_MESSAGE,
         json!({ "bot_id": bot_id, "text": text }),
+    )
+}
+
+/// 提交群消息；各 Bot 的回复随后从事件接口读取。
+pub fn send_group(paths: &Paths, text: &str) -> Result<SendGroupResult> {
+    request(
+        paths,
+        protocol::METHOD_SEND_GROUP_MESSAGE,
+        json!({ "text": text }),
+    )
+}
+
+pub fn group_events(paths: &Paths, after_id: Option<&str>) -> Result<GroupEventsResult> {
+    request(
+        paths,
+        protocol::METHOD_GET_GROUP_EVENTS,
+        json!({ "after_id": after_id }),
     )
 }
 

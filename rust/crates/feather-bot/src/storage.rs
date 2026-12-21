@@ -5,12 +5,14 @@
 
 use std::io;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use serde::{Deserialize, Serialize};
 
 use crate::fsutil;
+use crate::group::GroupState;
 use crate::paths::{sanitize_id, Paths};
+use crate::protocol::GROUP_CONVERSATION_ID;
 use crate::text;
 
 /// `bots.json` 的格式版本。
@@ -201,6 +203,7 @@ fn default_version() -> u32 {
 pub struct Store {
     paths: Paths,
     lock: Arc<Mutex<()>>,
+    group: Arc<Mutex<GroupState>>,
 }
 
 impl Store {
@@ -209,12 +212,19 @@ impl Store {
         Self {
             paths,
             lock: Arc::new(Mutex::new(())),
+            group: Arc::default(),
         }
     }
 
     /// 路径。
     pub fn paths(&self) -> &Paths {
         &self.paths
+    }
+
+    pub(crate) fn group_state(&self) -> io::Result<MutexGuard<'_, GroupState>> {
+        self.group
+            .lock()
+            .map_err(|_| io::Error::other("群聊锁损坏"))
     }
 
     /// 私聊对话的 ID。
@@ -461,20 +471,29 @@ impl Store {
 
     /// 清空一个对话，返回删掉的条数。
     pub fn clear_conversation(&self, conversation_id: &str) -> io::Result<usize> {
+        let mut group = (sanitize_id(conversation_id) == GROUP_CONVERSATION_ID)
+            .then(|| self.group_state())
+            .transpose()?;
         let count = self.read_messages(conversation_id, None)?.len();
         let path = self.conversation_file(conversation_id);
         if path.exists() {
             std::fs::remove_file(&path)?;
+        }
+        if let Some(state) = group.as_mut() {
+            state.cleared();
         }
         Ok(count)
     }
 
     /// 清空全部对话与用量记录。
     pub fn clear_all(&self) -> io::Result<ClearReport> {
+        let mut group = self.group_state()?;
         let _guard = self
             .lock
             .lock()
             .map_err(|_| io::Error::other("内部锁坏了"))?;
+        // 即使随后有磁盘错误，也不能让飞行中的请求把已删除的消息写回来。
+        group.cleared();
         let mut conversations = 0;
         let dir = self.paths.conversations_dir();
         if dir.exists() {
